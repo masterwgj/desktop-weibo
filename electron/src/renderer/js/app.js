@@ -8,10 +8,29 @@ import * as Live from './live.js';
 const wb = window.wb;
 const PAGE_SIZE = 10;
 const DEFAULT_SETTINGS = { theme: 'light', accent: 'orange', classic: false, closeToTray: true, autoRefresh: 60 };
+const DEFAULT_AI = {
+  baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-chat',
+  systemPrompt: '你是微博博主「文少」，用简短、真诚、有温度的中文回复网友评论。每次只回一句话，不超过 50 字；不要使用话题标签，不要编造事实。',
+  autoReply: false, maxChars: 80, maxPerScan: 2, intervalSec: 20, repliedCids: [], lastScanAt: 0, lastResult: '',
+};
+const AI_PRESETS = [
+  ['DeepSeek', 'https://api.deepseek.com', 'deepseek-chat'],
+  ['OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'],
+  ['通义千问', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
+  ['Moonshot', 'https://api.moonshot.cn/v1', 'moonshot-v1-8k'],
+  ['硅基流动', 'https://api.siliconflow.cn/v1', 'Qwen/Qwen2.5-7B-Instruct'],
+  ['Ollama 本地', 'http://127.0.0.1:11434/v1', 'qwen2.5:7b'],
+];
+function aiCfg() {
+  if (!state.data.ai) state.data.ai = JSON.parse(JSON.stringify(DEFAULT_AI));
+  else for (const k of Object.keys(DEFAULT_AI)) if (state.data.ai[k] === undefined) state.data.ai[k] = JSON.parse(JSON.stringify(DEFAULT_AI[k]));
+  return state.data.ai;
+}
 
 const NAV_GROUPS = [
   { label: '浏览', items: [
     { route: 'home', icon: 'home', label: '首页' },
+    { route: 'following', icon: 'users', label: '我的关注' },
     { route: 'hot', icon: 'flame', label: '发现 · 热门' },
     { route: 'mine', icon: 'user', label: '我的微博' },
     { route: 'mentions', icon: 'at', label: '@ 提到我的' },
@@ -56,7 +75,7 @@ const state = {
     status: '在线',
     lastLiveRefresh: 0,
   },
-  live: { users: {}, posts: {}, feeds: {}, comments: {}, me: null },
+  live: { users: {}, posts: {}, feeds: {}, comments: {}, me: null, groups: [], groupsLoaded: false, groupsLoading: false, groupsError: null, groupKey: '', notifs: { comments: null, mentions: null, loading: false, loaded: false, error: null, tab: 'comments' }, ai: { running: false } },
 };
 
 let modals = null;
@@ -184,7 +203,7 @@ async function boot() {
   state.data = await loadData();
 
   ctx = {
-    state, wb, icon, VERIFIED, toast, save,
+    state, wb, icon, VERIFIED, toast, save, aiCfg,
     applySetting, applyAppearance,
     me, getUser, getPost, getComments, commentCountOf,
     renderPostCard,
@@ -193,6 +212,7 @@ async function boot() {
     actions: {
       saveDraft, deleteDraft, addScheduled, publishPost, repostPost, addComment, loadLiveComments,
       afterPublish, resetDemo, switchAccount, openProfile,
+      runAiScan, aiDraftReply,
     },
   };
   modals = createModals(ctx);
@@ -241,7 +261,7 @@ async function applyAccount() {
     slot = state.session.accounts[0];
   }
   state.account = slot;
-  state.live = { users: {}, posts: {}, feeds: {}, comments: {}, me: null };
+  state.live = { users: {}, posts: {}, feeds: {}, comments: {}, me: null, groups: [], groupsLoaded: false, groupsLoading: false, groupsError: null, groupKey: '', notifs: { comments: null, mentions: null, loading: false, loaded: false, error: null, tab: 'comments' }, ai: { running: false } };
   if (slot.mode === 'live') {
     state.mode = 'live';
     try { state.token = await wb.secrets.decrypt(slot.tokenEnc); } catch { state.token = null; }
@@ -357,7 +377,7 @@ function openPostMenu(postId, btn) {
   closePopMenu();
   const p = getPost(postId);
   if (!p) return;
-  const own = p.authorId === me().id && !p.isLive;
+  const own = p.authorId === me().id;
   const menu = document.createElement('div');
   menu.className = 'pop-menu';
   menu.innerHTML = `
@@ -406,7 +426,7 @@ function renderTitlebar() {
     <div class="tb-left">
       <img class="tb-logo" src="assets/brand/bluebird.png" alt="">
       <div class="tb-title">桌面微博</div>
-      <span class="tb-ver">${s.classic ? 'v0.1.1 经典皮肤' : 'v2.0 · 文少重制版'}</span>
+      <span class="tb-ver">${s.classic ? 'v0.1.1 经典皮肤' : `v${U.esc(state.info?.version || '2.1.0')} · 文少重制版`}</span>
     </div>
     <div class="tb-center">
       <label class="tb-search" for="global-search">
@@ -538,6 +558,14 @@ function renderRight() {
       <div class="trend-list">${trendHTML}</div>
     </div>
     ${suggestHTML}
+    <div class="rail-card ai-card">
+      <div class="rail-card-title"><span>${icon('sparkles', 15)} AI 自动回复</span><span class="rc-more">${state.mode === 'live' ? '真实评论' : '需真实账号'}</span></div>
+      <div class="ai-card-status">${state.mode !== 'live' ? '绑定真实微博账号后，自动扫描我微博下的新评论并用大模型回复。' : (!aiCfg().baseUrl || !aiCfg().model ? '还没有配置大模型 Base URL / Key / 模型。' : (aiCfg().autoReply ? '自动回复已开启：' + (aiCfg().lastResult || '等待首次扫描') : '自动回复未开启；可随时手动立即扫描。'))}</div>
+      <div class="ai-card-actions">
+        <button class="btn btn-primary btn-sm" data-action="ai-run-once">${icon('play', 13)}立即扫描</button>
+        <button class="btn btn-soft btn-sm" data-action="ai-settings">${icon('settings', 13)}配置</button>
+      </div>
+    </div>
     <div class="rain-foot"><b>桌面微博 v${U.esc(state.info?.version || '2.0.0')}</b> · 文少重制版<br>始于 2013 的蓝鸟与水滴 · 原版 v0.1.1<br>wenguangjie · 2013 → 2026</div>`;
 }
 
@@ -587,6 +615,17 @@ function renderCenterTop() {
         </div>`;
       break;
     }
+    case 'following': {
+      const g = inLive ? state.live.groups.find((x) => x.id === params.groupId) : null;
+      html = titleBlock('我的关注',
+        inLive ? (g ? `分组时间线 · ${U.esc(g.name)} · 来自微博开放平台` : '我的关注分组 · 来自微博开放平台 friendships/groups') : '离线演示：绑定真实微博账号后可按分组刷微博',
+        `<span class="chip chip-new">${icon('users', 11)}关注</span>`) + `
+        <div class="ct-actions">
+          ${g ? `<button class="btn btn-soft btn-sm" data-action="following-all">${icon('chevron-left', 14)}全部分组</button>` : ''}
+          ${refreshBtn}
+        </div>`;
+      break;
+    }
     case 'hot': {
       const total = feedCount('hot');
       html = titleBlock('发现', inLive ? '热门微博 · 来自微博开放平台公开时间线' : `热门微博 · 此刻大家都在看 · 共 ${total} 条`, `<span class="chip chip-hot">热门</span>`) + `<div class="ct-actions">${refreshBtn}</div>`;
@@ -608,7 +647,9 @@ function renderCenterTop() {
     }
     case 'notifications': {
       const unread = inLive ? 0 : state.data.notifications.filter((n) => !n.read).length;
-      html = titleBlock('消息', inLive ? '开放平台接口不提供消息提醒' : `未读 ${unread} 条 · 共 ${state.data.notifications.length} 条`, `<span class="chip chip-soft">@ · 评论 · 赞 · 关注</span>`) + `
+      const nf = state.live.notifs || {};
+      const liveSub = `${nf.comments ? nf.comments.length : 0} 条评论 · ${nf.mentions ? nf.mentions.length : 0} 条 @ · 来自微博开放平台`;
+      html = titleBlock('消息', inLive ? liveSub : `未读 ${unread} 条 · 共 ${state.data.notifications.length} 条`, `<span class="chip chip-soft">@ · 评论</span>`) + `
         <div class="ct-actions">
           ${unread > 0 ? `<button class="btn btn-ghost btn-sm" data-action="mark-all-read">${icon('check', 15)}全部已读</button>` : ''}
           ${refreshBtn}
@@ -1076,6 +1117,7 @@ function liveFeedKey() {
   const r = state.route;
   let extra = '';
   if (r.name === 'home') extra = '|' + state.ui.homeTab;
+  if (r.name === 'following') extra = '|' + (r.params.groupId || '');
   if (r.name === 'profile') extra = '|' + (r.params.userId || '');
   if (r.name === 'search' || r.name === 'topic') extra = '|' + encodeURIComponent(r.params.q || r.params.tag || '');
   return r.name + extra;
@@ -1085,6 +1127,9 @@ function liveEndpointSpec() {
   const r = state.route;
   const count = 30;
   switch (r.name) {
+    case 'following':
+      if (r.params.groupId) return { endpoint: 'friendships/groups/timeline', params: { list_id: r.params.groupId, count } };
+      return null;
     case 'home':
       return state.ui.homeTab === 'recommend'
         ? { endpoint: 'statuses/public_timeline', params: { count } }
@@ -1101,7 +1146,27 @@ function liveEndpointSpec() {
 }
 
 function liveSupports(routeName) {
-  return ['home', 'hot', 'mine', 'mentions', 'favorites', 'search', 'topic', 'profile'].includes(routeName);
+  return ['home', 'following', 'hot', 'mine', 'mentions', 'favorites', 'search', 'topic', 'profile'].includes(routeName);
+}
+
+async function fetchLiveGroupTimeline(groupId) {
+  let firstErr = null;
+  try {
+    const data = await wb.weibo.call({ token: state.token, endpoint: 'friendships/groups/timeline', params: { list_id: groupId, count: 30 }, method: 'GET' });
+    return { raw: Live.extractPostList('following', data), source: '分组接口' };
+  } catch (err) { firstErr = err; }
+  // 分组时间线属于高级接口：没权限（10014）时退化为「分组成员 + 关注流过滤」
+  let ids = new Set();
+  try {
+    const mem = await wb.weibo.call({ token: state.token, endpoint: 'friendships/groups/members', params: { list_id: groupId, count: 100 }, method: 'GET' });
+    for (const u of Live.extractGroupMembers(mem)) ids.add(String(u.rawId || ''));
+  } catch (err) {
+    throw new Error(`${msgOf(firstErr)}；分组时间线与分组成员接口都不可用：${msgOf(err)}`);
+  }
+  if (!ids.size) throw new Error(`${msgOf(firstErr)}；分组成员接口也没有返回成员`);
+  const data = await wb.weibo.call({ token: state.token, endpoint: 'statuses/home_timeline', params: { count: 100 }, method: 'GET' });
+  const raw = Live.extractPostList('home', data).filter((st) => ids.has(String(st?.user?.idstr || st?.user?.id || '')));
+  return { raw, source: '关注流 · 按分组成员过滤（分组/成员接口无高级权限，已自动降级）' };
 }
 
 async function ensureLiveFeed(force = false) {
@@ -1122,8 +1187,16 @@ async function ensureLiveFeed(force = false) {
 
   renderView();
   try {
-    const data = await wb.weibo.call({ token: state.token, endpoint: spec.endpoint, params: spec.params, method: 'GET' });
-    const raw = Live.extractPostList(state.route.name, data);
+    let raw;
+    if (spec.endpoint === 'friendships/groups/timeline') {
+      const r = await fetchLiveGroupTimeline(spec.params.list_id);
+      raw = r.raw;
+      entry.note = r.source;
+    } else {
+      const data = await wb.weibo.call({ token: state.token, endpoint: spec.endpoint, params: spec.params, method: 'GET' });
+      raw = Live.extractPostList(state.route.name, data);
+      entry.note = '';
+    }
     const norm = raw.map((st) => Live.normalizeStatus(st));
     for (const n of norm) {
       for (const u of n.users) state.live.users[u.id] = state.live.users[u.id] || u;
@@ -1169,6 +1242,7 @@ async function loadMoreLive() {
   if (!spec || !state.token) return;
   const params = { ...spec.params };
   if (spec.endpoint === 'favorites/favorites') { toast('开放平台收藏接口不支持翻页，已经到底了', 'info'); return; }
+  if (spec.endpoint === 'friendships/groups/timeline') { toast('分组时间线暂不支持翻页，已经到底了', 'info'); return; }
   if (spec.endpoint === 'search/statuses') { params.page = 2 + Math.floor(entry.posts.length / 20); }
   else if (entry.maxId) { params.max_id = entry.maxId; }
   entry.loading = true;
@@ -1192,6 +1266,134 @@ async function loadMoreLive() {
   }
   entry.loading = false;
   if (liveFeedKey() === key) renderView();
+}
+
+async function ensureLiveGroups(force = false) {
+  if (state.mode !== 'live') return;
+  if (state.live.groupsLoading) return;
+  if (state.live.groupsLoaded && !force) return;
+  if (!state.token) { state.live.groupsError = '登录已过期，请重新授权'; state.live.groupsLoaded = true; return; }
+  state.live.groupsLoading = true;
+  state.live.groupsError = null;
+  if (force) { state.live.groupsLoaded = false; state.live.groups = []; }
+  if (state.route.name === 'following') renderView();
+  try {
+    const data = await wb.weibo.call({ token: state.token, endpoint: 'friendships/groups', params: {}, method: 'GET' });
+    state.live.groups = Live.extractGroupList(data);
+    state.live.groupsLoaded = true;
+  } catch (err) {
+    state.live.groupsError = msgOf(err);
+    state.live.groupsLoaded = true;
+  }
+  state.live.groupsLoading = false;
+  if (state.route.name === 'following' && !state.route.params.groupId) renderViewOnly();
+}
+
+async function ensureLiveNotifs(force = false) {
+  if (state.mode !== 'live') return;
+  const nf = state.live.notifs;
+  if (!nf || nf.loading) return;
+  if (nf.loaded && !force) return;
+  if (!state.token) { nf.error = '登录已过期，请重新授权'; nf.loaded = true; return; }
+  nf.loading = true; nf.error = null;
+  if (force) { nf.comments = null; nf.mentions = null; nf.loaded = false; }
+  if (state.route.name === 'notifications') renderView();
+  const [cr, mr] = await Promise.allSettled([
+    wb.weibo.call({ token: state.token, endpoint: 'comments/to_me', params: { count: 50 }, method: 'GET' }),
+    wb.weibo.call({ token: state.token, endpoint: 'statuses/mentions', params: { count: 30 }, method: 'GET' }),
+  ]);
+  const errs = [];
+  if (cr.status === 'fulfilled') {
+    const raw = Array.isArray(cr.value?.comments) ? cr.value.comments : [];
+    const out = [];
+    for (const c of raw) {
+      const n = Live.normalizeComment(c);
+      if (n.user) state.live.users[n.user.id] = state.live.users[n.user.id] || n.user;
+      // comments/to_me 每条评论带 status 原帖：缓存成可打开的微博，点通知直接看详情
+      if (c.status) {
+        const ns = Live.normalizeStatus(c.status);
+        for (const u of ns.users) state.live.users[u.id] = state.live.users[u.id] || u;
+        state.live.posts[ns.post.id] = ns.post;
+        n.comment.statusId = ns.post.id;
+        n.comment.statusText = ns.post.text || '';
+      }
+      out.push(n.comment);
+    }
+    nf.comments = out;
+  } else { errs.push('评论：' + msgOf(cr.reason)); nf.comments = []; }
+  if (mr.status === 'fulfilled') {
+    const raw = Live.extractPostList('mentions', mr.value);
+    const norm = raw.map((st) => Live.normalizeStatus(st));
+    for (const n of norm) {
+      for (const u of n.users) state.live.users[u.id] = state.live.users[u.id] || u;
+      state.live.posts[n.post.id] = n.post;
+    }
+    nf.mentions = norm.map((n) => n.post);
+  } else { errs.push('@：' + msgOf(mr.reason)); nf.mentions = []; }
+  nf.error = errs.length ? errs.join('；') : null;
+  nf.loaded = true;
+  nf.loading = false;
+  if (state.route.name === 'notifications') { renderView(); renderCenterTop(); }
+}
+
+function renderLiveNotifications() {
+  const nf = state.live.notifs;
+  if (!nf) return '';
+  if (nf.loading && !nf.loaded) return skeletonHTML(4);
+  if (nf.error && !nf.comments && !nf.mentions) {
+    return emptyState('📭', '开放平台消息加载失败', U.esc(nf.error) + '<br>请确认应用有 comments/to_me 与 statuses/mentions 的权限。', `<button class="btn btn-primary btn-sm" data-action="retry-notifs">${icon('refresh', 15)}重试</button>`);
+  }
+  const tab = nf.tab === 'mentions' ? 'mentions' : 'comments';
+  const comments = nf.comments || [];
+  const mentions = nf.mentions || [];
+  const tabsHTML = `<div class="seg" style="margin-bottom:14px">
+    <button class="${tab === 'comments' ? 'active' : ''}" data-action="live-notif-tab" data-tab="comments">评论我的 · ${comments.length}</button>
+    <button class="${tab === 'mentions' ? 'active' : ''}" data-action="live-notif-tab" data-tab="mentions">@ 提到我 · ${mentions.length}</button>
+  </div>`;
+  if (tab === 'comments') {
+    if (!comments.length) return tabsHTML + emptyState('💬', nf.error ? '评论列表加载失败' : '还没有人评论我的微博', nf.error ? U.esc(nf.error) : '来自微博开放平台 comments/to_me：别人在我发出的微博下留下的真实评论会出现在这里。');
+    return tabsHTML + `<div class="notif-list">${comments.map((c) => {
+      const u = getUser(c.authorId);
+      const post = c.statusId ? getPost(c.statusId) : null;
+      const quote = c.statusText ? `<span class="notif-quote" style="display:block">${U.esc(String(c.statusText).replace(/\s+/g, ' ').slice(0, 80))}${String(c.statusText).length > 80 ? '…' : ''}</span>` : '';
+      return `<button class="notif-item unread" data-action="live-notif-open" data-post-id="${U.escAttr(c.statusId || '')}">
+        <span class="notif-ic comment">${icon('comment', 17)}</span>
+        <span class="notif-body">
+          <span class="notif-text" style="display:block"><b>${U.esc(u.name)}</b> 评论了我的微博：${U.esc(c.text || '')}</span>
+          ${quote}
+          <span class="notif-meta" style="display:block">${U.esc(U.fmtTime(c.createdAt))} · 真实评论${post ? '' : ''}</span>
+        </span>
+      </button>`;
+    }).join('')}</div>`;
+  }
+  if (!mentions.length) return tabsHTML + emptyState('📣', nf.error ? '@ 列表加载失败' : '最近没有新的 @', nf.error ? U.esc(nf.error) : '来自微博开放平台 statuses/mentions：别人在微博里 @ 你的内容会出现在这里。');
+  return tabsHTML + `<div class="feed-list">${mentions.map((p) => renderPostCard(p)).join('')}</div>`;
+}
+
+function renderFollowingGroups() {
+  if (state.mode !== 'live') {
+    const u = me();
+    return `<div style="padding:4px 2px 14px;color:var(--text-2);font-size:13px">当前是离线演示账号。到左下角登录窗口绑定真实微博账号后，「我的关注」会读取微博真实关注分组与分组时间线。演示账号：@${U.esc(u?.name || '')}</div>`;
+  }
+  if (state.live.groupsLoading && !state.live.groups.length) return skeletonHTML(3);
+  if (state.live.groupsError && !state.live.groups.length) {
+    return emptyState('👥', '关注分组加载失败', U.esc(state.live.groupsError) + '<br>分组接口（friendships/groups）属于高级权限；没有权限时仍可用「首页 → 关注」刷关注流。', `<button class="btn btn-primary btn-sm" data-action="retry-groups">${icon('refresh', 15)}重试</button><button class="btn btn-ghost btn-sm" data-action="open-login">重新授权</button>`);
+  }
+  const groups = state.live.groups;
+  const members = Object.values(state.live.users).slice(0, 8);
+  const cards = groups.map((g) => `<div class="group-card">
+    <div class="gc-top"><div class="gc-icon">${icon('users', 18)}</div><div><div class="gc-name">${U.esc(g.name)}</div><div class="gc-count">${U.esc(String(g.count || 0))} 位博主</div></div></div>
+    <div class="gc-desc">分组时间线来自微博开放平台，按分组只看你关心的人。</div>
+    <div class="gc-foot"><span class="chip chip-soft">分组 #${U.esc(g.id)}</span><button class="btn btn-primary btn-sm" data-action="following-group" data-group-id="${U.escAttr(g.id)}">进入分组</button></div>
+  </div>`).join('');
+  return `<div class="following-wrap">
+    <div class="following-hero">
+      <div><div class="fh-title">我的关注</div><div class="fh-sub">共 ${groups.length} 个真实分组 · 数据来自微博开放平台 <code>friendships/groups</code></div></div>
+      <div class="fh-actions"><button class="btn btn-soft btn-sm" data-action="nav" data-route="home">${icon('home', 15)}刷关注流</button><button class="btn btn-ghost btn-sm" data-action="retry-groups">${icon('refresh', 15)}刷新分组</button></div>
+    </div>
+    ${groups.length ? `<div class="following-grid">${cards}</div>` : `<div class="empty-state" style="padding:36px 16px"><div class="es-emoji">👥</div><div class="es-title">还没有关注分组</div><div class="es-desc">在微博里给关注的人建分组后，这里会自动出现；也可以直接回首页刷关注流。</div></div>`}
+    ${members.length ? `<div class="following-members"><div class="fm-title">时间线里出现的博主</div><div class="fm-list">${members.map((u) => `<button class="fm-item" data-action="profile" data-user-id="${U.escAttr(u.id)}"><img class="avatar sm" src="${U.safeImg(u.avatar)}" alt=""><span>${U.esc(u.name)}</span></button>`).join('')}</div></div>` : ''}
+  </div>`;
 }
 
 function renderLiveFeed(prefix = '') {
@@ -1218,11 +1420,12 @@ function renderLiveFeed(prefix = '') {
   }
   const hl = (r.name === 'search') ? (r.params.q || '') : (r.name === 'topic' ? (r.params.tag || '') : '');
   const cards = posts.map((p) => renderPostCard(p, { highlight: hl })).join('');
+  const noteText = entry.note ? ` · ${U.esc(entry.note)}` : '';
   const more = entry.loading
     ? `<button class="load-more-btn" disabled>正在加载…</button>`
     : entry.hasMore
       ? `<button class="load-more-btn" data-action="load-more-live">加载更多</button>`
-      : `<div class="pager-legacy" style="padding-top:14px">已经到底了 · 数据来自微博开放平台</div>`;
+      : `<div class="pager-legacy" style="padding-top:14px">已经到底了 · 数据来自微博开放平台${noteText}</div>`;
   els.view.innerHTML = prefix + `<div class="feed-list">${cards}</div>` + more;
 }
 
@@ -1231,11 +1434,14 @@ function renderView() {
   const params = r.params || {};
   const view = els.view;
 
-  if (r.name === 'notifications') { view.innerHTML = renderNotifications(); return; }
+  if (r.name === 'notifications') {
+    if (state.mode === 'live') { ensureLiveNotifs(); view.innerHTML = renderLiveNotifications(); return; }
+    view.innerHTML = renderNotifications(); return;
+  }
   if (r.name === 'drafts') { view.innerHTML = renderDrafts(); return; }
   if (r.name === 'scheduled') { view.innerHTML = renderScheduled(); return; }
 
-  if (r.name === 'home' || r.name === 'hot' || r.name === 'mine' || r.name === 'mentions' || r.name === 'favorites' || r.name === 'later' || r.name === 'topic' || r.name === 'profile' || r.name === 'search') {
+  if (r.name === 'home' || r.name === 'following' || r.name === 'hot' || r.name === 'mine' || r.name === 'mentions' || r.name === 'favorites' || r.name === 'later' || r.name === 'topic' || r.name === 'profile' || r.name === 'search') {
     if (r.name === 'search') {
       if (!String(params.q || '').trim()) {
         view.innerHTML = emptyState('🔎', '想搜点什么？', '在顶部搜索框输入关键词，回车即可。可以搜微博正文、用户名、话题，也可以直接搜「桌面微博」。');
@@ -1245,6 +1451,10 @@ function renderView() {
       if (state.ui.searchTab === 'topics') { view.innerHTML = renderSearchTopics(); return; }
     }
 
+    if (r.name === 'following' && !params.groupId) {
+      if (state.mode === 'live') { ensureLiveGroups(); els.view.innerHTML = renderFollowingGroups(); return; }
+      els.view.innerHTML = renderFollowingGroups(); return;
+    }
     const prefix = r.name === 'profile' ? renderProfileHero(getUser(params.userId)) : '';
 
     if (state.mode === 'live' && liveSupports(r.name)) {
@@ -1378,18 +1588,44 @@ function syncCommentCount(p) {
   });
 }
 
-function toggleLike(postId) {
+async function toggleLike(postId) {
   const p = getPost(postId);
   if (!p) return;
+  if (state.mode === 'live' && p.isLive) {
+    if (!state.token) { toast('登录已过期，请重新授权', 'error'); return; }
+    try {
+      await wb.weibo.call({ token: state.token, endpoint: p.liked ? 'attitudes/destroy' : 'attitudes/create', params: { id: postId }, method: 'POST' });
+      p.liked = !p.liked;
+      p.likeCount = Math.max(0, (p.likeCount || 0) + (p.liked ? 1 : -1));
+      syncPostButtons(p);
+    } catch (err) {
+      toast('赞操作失败：' + msgOf(err) + '（点赞接口需要在微博开放平台申请对应权限）', 'error');
+    }
+    return;
+  }
   p.liked = !p.liked;
   p.likeCount = Math.max(0, (p.likeCount || 0) + (p.liked ? 1 : -1));
   if (!p.isLive) save();
   syncPostButtons(p);
 }
 
-function toggleFavorite(postId) {
+async function toggleFavorite(postId) {
   const p = getPost(postId);
   if (!p) return;
+  if (state.mode === 'live' && p.isLive) {
+    if (!state.token) { toast('登录已过期，请重新授权', 'error'); return; }
+    const target = !p.favorited;
+    try {
+      await wb.weibo.call({ token: state.token, endpoint: target ? 'favorites/create' : 'favorites/destroy', params: { id: postId }, method: 'POST' });
+      p.favorited = target;
+      syncPostButtons(p);
+      toast(p.favorited ? '已收藏到微博收藏夹' : '已取消收藏', 'success');
+      if (state.route.name === 'favorites') { const f = state.live.feeds[liveFeedKey()]; if (f) f.loaded = false; ensureLiveFeed(); }
+    } catch (err) {
+      toast('收藏操作失败：' + msgOf(err), 'error');
+    }
+    return;
+  }
   p.favorited = !p.favorited;
   if (!p.isLive) save();
   syncPostButtons(p);
@@ -1452,8 +1688,26 @@ function sharePost(postId) {
   });
 }
 
-function deletePost(postId) {
+async function deletePost(postId) {
   const p = getPost(postId);
+  if (!p) return;
+  if (state.mode === 'live' && p.isLive) {
+    if (!state.token) { toast('登录已过期，请重新授权', 'error'); return; }
+    if (!window.confirm('从微博服务器删除这条微博？删除后不可恢复。')) return;
+    try {
+      await wb.weibo.call({ token: state.token, endpoint: 'statuses/destroy', params: { id: postId }, method: 'POST' });
+      delete state.live.posts[postId];
+      delete state.live.comments[postId];
+      for (const entry of Object.values(state.live.feeds)) entry.posts = entry.posts.filter((x) => x.id !== postId);
+      toast('微博已从微博服务器删除', 'success');
+      if (state.ui.modal && state.ui.modal.type === 'detail') modals.close();
+      state.ui.lastLiveRefresh = 0;
+      refreshAll();
+    } catch (err) {
+      toast('删除失败：' + msgOf(err), 'error');
+    }
+    return;
+  }
   if (!p || p.isLive) return;
   if (!window.confirm('删除这条微博？删除后不可恢复。')) return;
   state.data.posts = state.data.posts.filter((x) => x.id !== postId);
@@ -1605,15 +1859,17 @@ async function repostPost(postId, text) {
   syncPostButtons(p);
 }
 
-async function addComment(postId, text, replyTo) {
+async function addComment(postId, text, replyTo, replyCid) {
   const p = getPost(postId);
   if (!p) throw new Error('微博不存在');
   if (state.mode === 'live' && p.isLive) {
     if (!state.token) throw new Error('登录已过期，请重新授权');
-    const data = await wb.weibo.call({ token: state.token, endpoint: 'comments/create', params: { id: postId, comment: text, comment_ori: replyTo ? 1 : 0 }, method: 'POST' });
+    const data = replyCid
+      ? await wb.weibo.call({ token: state.token, endpoint: 'comments/reply', params: { cid: replyCid, id: postId, comment: text, without_mention: 0, comment_ori: 0 }, method: 'POST' })
+      : await wb.weibo.call({ token: state.token, endpoint: 'comments/create', params: { id: postId, comment: text, comment_ori: 0 }, method: 'POST' });
     const n = Live.normalizeComment(data);
     if (n.user) state.live.users[n.user.id] = state.live.users[n.user.id] || n.user;
-    if (replyTo) n.comment.replyTo = replyTo;
+    if (replyTo && !n.comment.replyTo) n.comment.replyTo = replyTo;
     (state.live.comments[postId] || (state.live.comments[postId] = [])).push(n.comment);
     p.commentCount = (p.commentCount || 0) + 1;
     syncCommentCount(p);
@@ -1653,6 +1909,112 @@ async function loadLiveComments(postId) {
   }
 }
 
+async function runAiScan(manual = false) {
+  const cfg = aiCfg();
+  if (state.mode !== 'live') {
+    if (manual) toast('当前是离线演示账号；AI 自动回复真实评论需要先登录微博开放平台账号', 'info');
+    return { ok: false, replied: 0, error: '当前不是真实微博账号' };
+  }
+  if (!state.token) { if (manual) toast('登录已过期，请重新授权', 'error'); return { ok: false, replied: 0, error: '未登录' }; }
+  if (!String(cfg.baseUrl || '').trim() || !String(cfg.model || '').trim()) {
+    if (manual) { toast('请先配置大模型 Base URL 与模型', 'info'); modals.openSettings('ai'); }
+    return { ok: false, replied: 0, error: 'AI 未配置' };
+  }
+  if (state.live.ai.running) return { ok: false, replied: 0, error: '正在扫描中' };
+  state.live.ai.running = true;
+  const myUid = String(state.account?.uid || state.live.me?.rawId || '');
+  const meId = 'wb_' + myUid;
+  const replied = new Set((cfg.repliedCids || []).map(String));
+  let repliedCount = 0;
+  let lastError = '';
+  const note = (msg) => { cfg.lastResult = msg; };
+  if (manual) toast('正在检查我微博下的新评论…', 'info');
+  try {
+    const tl = await wb.weibo.call({ token: state.token, endpoint: 'statuses/user_timeline', params: { uid: myUid, count: 5 }, method: 'GET' });
+    const posts = Live.extractPostList('mine', tl).map((st) => Live.normalizeStatus(st).post);
+    const tasks = [];
+    const maxTake = Math.max(1, Math.min(5, Number(cfg.maxPerScan) || 2));
+    for (const post of posts) {
+      let rawComments = [];
+      try {
+        const data = await wb.weibo.call({ token: state.token, endpoint: 'comments/show', params: { id: post.id, count: 50 }, method: 'GET' });
+        rawComments = Array.isArray(data?.comments) ? data.comments : [];
+      } catch (err) { lastError = msgOf(err); continue; }
+      const normList = rawComments.map((c) => Live.normalizeComment(c));
+      for (const n of normList) if (n.user) state.live.users[n.user.id] = state.live.users[n.user.id] || n.user;
+      state.live.comments[post.id] = normList.map((n) => n.comment);
+      const rawById = new Map(rawComments.map((c) => [String(c.idstr || c.id || ''), c]));
+      const mineRaw = rawComments.filter((c) => String(c.user?.idstr || c.user?.id || '') === myUid);
+      for (const n of normList) {
+        const c = n.comment;
+        if (!c.id || c.authorId === meId || !n.user) continue;
+        if (replied.has(String(c.id))) continue;
+        const rcUser = mineRaw.some((m) => {
+          const rc = m.reply_comment;
+          if (!rc) return false;
+          if (String(rc.idstr || rc.id || '') === String(c.id)) return true;
+          return String(rc.user?.idstr || rc.user?.id || '') === String(n.user.rawId || '');
+        });
+        if (rcUser) { replied.add(String(c.id)); continue; }
+        tasks.push({ post, comment: c, user: n.user, raw: rawById.get(String(c.id)) || { id: c.id, text: c.text } });
+        if (tasks.length >= maxTake) break;
+      }
+      if (tasks.length >= maxTake) break;
+    }
+    for (const t of tasks) {
+      try {
+        const sys = cfg.systemPrompt || DEFAULT_AI.systemPrompt;
+        const prompt = `我的微博正文：${String(t.post.text || '').slice(0, 500)}\n网友 @${t.user.name} 的评论：${String(t.comment.text || '').slice(0, 300)}\n请以博主「文少」的身份回复这条评论，只输出回复内容本身。不要带 @${t.user.name}，不要加引号。`;
+        const r = await wb.ai.chat({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model, systemPrompt: sys, prompt, maxChars: cfg.maxChars });
+        const replyText = String(r?.text || '').trim();
+        if (!replyText) throw new Error('大模型返回空内容');
+        const resp = await wb.weibo.call({ token: state.token, endpoint: 'comments/reply', params: { cid: t.comment.id, id: t.post.id, comment: replyText, without_mention: 0, comment_ori: 0 }, method: 'POST' });
+        const sent = Live.normalizeComment(resp);
+        if (sent.user) state.live.users[sent.user.id] = state.live.users[sent.user.id] || sent.user;
+        const saved = sent.comment;
+        if (!saved.text) saved.text = replyText;
+        saved.replyTo = t.user.name;
+        saved.isAi = true;
+        (state.live.comments[t.post.id] || (state.live.comments[t.post.id] = [])).push(saved);
+        t.post.commentCount = (t.post.commentCount || 0) + 1;
+        replied.add(String(t.comment.id));
+        cfg.repliedCids = Array.from(replied).slice(-500);
+        repliedCount += 1;
+      } catch (err) {
+        lastError = msgOf(err);
+      }
+    }
+    cfg.lastScanAt = Date.now();
+    note(repliedCount ? `刚刚自动回复了 ${repliedCount} 条真实评论` : (lastError ? `扫描完成：${lastError}` : '扫描完成：没有需要回复的新评论'));
+    if (repliedCount) toast(`AI 已自动回复 ${repliedCount} 条真实评论`, 'success');
+    else if (manual) toast(lastError ? 'AI 扫描失败：' + lastError : '没有需要回复的新评论', lastError ? 'error' : 'info');
+  } catch (err) {
+    lastError = msgOf(err);
+    cfg.lastScanAt = Date.now();
+    note('扫描失败：' + lastError);
+    if (manual) toast('AI 扫描失败：' + lastError, 'error');
+  } finally {
+    state.live.ai.running = false;
+    save();
+    renderRight();
+    if (state.ui.modal && state.ui.modal.type === 'detail' && repliedCount) modals.render();
+  }
+  return { ok: !lastError, replied: repliedCount, error: lastError };
+}
+
+async function aiDraftReply(postId, commentId, name, commentText) {
+  const cfg = aiCfg();
+  if (!String(cfg.baseUrl || '').trim() || !String(cfg.model || '').trim()) {
+    toast('请先在「设置 → AI 自动回复」配置大模型', 'info');
+    modals.openSettings('ai');
+    throw new Error('AI 未配置');
+  }
+  const post = getPost(postId);
+  const prompt = `我的微博正文：${String(post?.text || '').slice(0, 500)}\n网友 @${name} 的评论：${String(commentText || '').slice(0, 300)}\n请以博主「文少」的身份回复这条评论，只输出回复内容本身。不要带 @${name}，不要加引号。`;
+  const r = await wb.ai.chat({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model, systemPrompt: cfg.systemPrompt || DEFAULT_AI.systemPrompt, prompt, maxChars: cfg.maxChars });
+  return r.text;
+}
+
 async function resetDemo() {
   const keep = state.data.settings;
   const seed = buildDemoData();
@@ -1683,6 +2045,12 @@ function onSlotClick(slot) {
 // 动作：刷新
 // ===========================================================================
 function refreshCurrent() {
+  if (state.mode === 'live' && state.route.name === 'notifications') {
+    ensureLiveNotifs(true);
+    renderCenterTop();
+    toast('正在刷新开放平台评论与 @ …', 'info');
+    return;
+  }
   if (state.mode === 'live' && liveSupports(state.route.name)) {
     ensureLiveFeed(true);
     toast('正在刷新开放平台数据…', 'info');
@@ -1745,6 +2113,17 @@ function startTimers() {
     if (!entry || entry.loading) return;
     ensureLiveFeed(true);
   }, 15000);
+  // AI 自动回复：按配置的轮询间隔检查我最近微博下的真实评论
+  setInterval(() => {
+    if (state.mode !== 'live' || !state.token) return;
+    const cfg = aiCfg();
+    if (!cfg.autoReply) return;
+    if (!cfg.baseUrl || !cfg.model) return;
+    if (state.live.ai.running) return;
+    const interval = Math.max(10, Number(cfg.intervalSec) || 20) * 1000;
+    if (Date.now() - Number(cfg.lastScanAt || 0) < interval) return;
+    runAiScan(false).catch(() => {});
+  }, 15000);
 }
 
 // ===========================================================================
@@ -1760,6 +2139,11 @@ async function onClick(e) {
 
   switch (action) {
     case 'nav': navigate(el.dataset.route); break;
+    case 'following-group': navigate('following', { groupId: el.dataset.groupId || '' }); break;
+    case 'following-all': navigate('following', {}); break;
+    case 'retry-groups': ensureLiveGroups(true); break;
+    case 'ai-run-once': runAiScan(true); break;
+    case 'ai-settings': modals.openSettings('ai'); break;
     case 'home-tab': {
       const tab = el.dataset.tab;
       if (tab === state.ui.homeTab) break;
@@ -1839,6 +2223,14 @@ async function onClick(e) {
     }
     case 'poll-vote': vote(postId, Number(el.dataset.idx)); break;
     case 'notif': openNotification(el.dataset.id); break;
+    case 'live-notif-tab': if (state.live.notifs) state.live.notifs.tab = el.dataset.tab === 'mentions' ? 'mentions' : 'comments'; renderView(); break;
+    case 'live-notif-open': {
+      const pid = el.dataset.postId || '';
+      if (pid && getPost(pid)) modals.openDetail(pid);
+      else toast('原微博已不存在或无法打开', 'info');
+      break;
+    }
+    case 'retry-notifs': ensureLiveNotifs(true); break;
     case 'mark-all-read': markAllRead(); break;
     case 'edit-draft': {
       const dr = state.data.drafts.find((d) => d.id === el.dataset.id);

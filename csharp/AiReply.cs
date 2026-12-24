@@ -33,8 +33,10 @@ public static class AiClient
     {
         string b = (baseUrl ?? "").Trim();
         if (b.Length == 0) return "";
+        b = b.TrimEnd('/');
         if (b.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)) return b;
-        return b.TrimEnd('/') + "/chat/completions";
+        if (System.Text.RegularExpressions.Regex.IsMatch(b, @"/v\d+$")) return b + "/chat/completions";
+        return b + "/v1/chat/completions";
     }
 
     public static string HostOf(string baseUrl)

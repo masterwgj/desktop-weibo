@@ -1,0 +1,72 @@
+{
+  "flow": "live",
+  "ranAt": "2026-12-24T23:40:58.197Z",
+  "passed": 11,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "真实 Access Token 登录（经登录窗口 oauth.profile）：进入 live 模式并拉到关注流",
+      "ok": true,
+      "detail": "{\"mode\":\"live\",\"token\":\"MOCK_ACCESS_TOKEN\",\"uid\":\"1001\",\"name\":\"文少\",\"cards\":11,\"real\":true}"
+    },
+    {
+      "name": "我的关注：读取真实 friendships/groups 分组卡片",
+      "ok": true,
+      "detail": "{\"cards\":3,\"names\":[\"科技数码\",\"广州同城\",\"老同事\"],\"title\":\"\\n    \\n      \\n        \\n        我的关注关注\\n      \\n      我的关注分组 · 来自微博开放平台 friendships/groups\\n    \\n        \\n          \\n          \\n        \"}"
+    },
+    {
+      "name": "进入分组「科技数码」：真实 friendships/groups/timeline 返回分组微博",
+      "ok": true,
+      "detail": "{\"count\":2,\"note\":\"分组接口\",\"cards\":2}"
+    },
+    {
+      "name": "分组「广州同城」10014 权限不足：自动降级为分组成员 + 关注流过滤",
+      "ok": true,
+      "detail": "{\"count\":3,\"note\":\"关注流 · 按分组成员过滤（分组/成员接口无高级权限，已自动降级）\",\"authors\":[\"广州吃喝玩乐\"]}"
+    },
+    {
+      "name": "消息：真实 comments/to_me 显示别人对我微博的评论，并可打开原微博详情",
+      "ok": true,
+      "detail": "{\"comments\":6,\"mentions\":0,\"items\":6,\"modal\":true,\"hasComment\":true}"
+    },
+    {
+      "name": "AI 自动回复：大模型生成回复并通过 comments/reply 真实回复我微博下的评论",
+      "ok": true,
+      "detail": "{\"base\":\"http://127.0.0.1:8899/v1\",\"model\":\"mock-model\",\"auto\":true,\"replied\":5,\"last\":\"刚刚自动回复了 5 条真实评论\"}"
+    },
+    {
+      "name": "详情弹窗：AI 自动回复以真实评论形式出现（带「AI」标记）",
+      "ok": true,
+      "detail": "{\"postId\":\"10002\",\"aiMarks\":1,\"hasKnown\":true}"
+    },
+    {
+      "name": "发布：statuses/update 纯文本 + statuses/upload multipart 图片上传 均被 mock 接收",
+      "ok": true,
+      "detail": "{\"t1\":\"40000\",\"e1\":\"\",\"t2\":\"40001\",\"e2\":\"\",\"img\":1}"
+    },
+    {
+      "name": "互动：attitudes/create、favorites/create、comments/create、statuses/repost 真实落库",
+      "ok": true,
+      "detail": "{\"like\":\"ok\",\"fav\":\"ok\",\"comment\":\"ok\",\"repost\":\"ok\",\"repostId\":\"40002\"}"
+    },
+    {
+      "name": "搜索：search/statuses 真实搜索关键词",
+      "ok": true,
+      "detail": "{\"cards\":2,\"q\":\"咖啡\"}"
+    },
+    {
+      "name": "删除自己的真实微博：卡片菜单出现「删除微博」并调用 statuses/destroy（含 live 帖子与转发）",
+      "ok": true,
+      "detail": "[{\"id\":\"40000\",\"viaMenu\":true,\"existsLocally\":false},{\"id\":\"40001\",\"viaMenu\":true,\"existsLocally\":false},{\"id\":\"40002\",\"viaMenu\":true,\"existsLocally\":false}]"
+    }
+  ],
+  "errors": [],
+  "logs": [],
+  "publishedIds": {
+    "t1": "40000",
+    "e1": "",
+    "t2": "40001",
+    "e2": "",
+    "img": 1
+  }
+}

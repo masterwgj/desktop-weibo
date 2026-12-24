@@ -8,6 +8,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const weibo = require('./weibo');
+const ai = require('./ai');
 
 const APP_NAME = '桌面微博';
 const APP_ID = 'com.wenguangjie.desktopweibo';
@@ -455,7 +456,7 @@ function registerIpc() {
   ipcMain.handle('oauth:start', async (_e, { appKey, redirectUri }) => {
     if (!appKey) throw new Error('请先填写 App Key');
     const state = Math.random().toString(36).slice(2, 10);
-    const url = new URL('https://api.weibo.com/oauth2/authorize');
+    const url = new URL(process.env.WB_OAUTH_AUTHORIZE_URL || 'https://api.weibo.com/oauth2/authorize');
     url.searchParams.set('client_id', appKey.trim());
     url.searchParams.set('redirect_uri', redirectUri || 'https://api.weibo.com/oauth2/default.html');
     url.searchParams.set('response_type', 'code');
@@ -468,7 +469,7 @@ function registerIpc() {
   ipcMain.handle('oauth:start-in-app', async (_e, { appKey, redirectUri }) => {
     if (!appKey) throw new Error('请先填写 App Key');
     const redirect = (redirectUri || 'https://api.weibo.com/oauth2/default.html').trim();
-    const auth = new URL('https://api.weibo.com/oauth2/authorize');
+    const auth = new URL(process.env.WB_OAUTH_AUTHORIZE_URL || 'https://api.weibo.com/oauth2/authorize');
     auth.searchParams.set('client_id', appKey.trim());
     auth.searchParams.set('redirect_uri', redirect);
     auth.searchParams.set('response_type', 'code');
@@ -520,9 +521,10 @@ function registerIpc() {
   });
 
   ipcMain.handle('oauth:exchange', async (_e, payload) => weibo.exchangeCode(payload));
-  ipcMain.handle('oauth:profile', async (_e, { accessToken }) => weibo.profileByToken(accessToken));
+  ipcMain.handle('oauth:profile', async (_e, payload) => weibo.profileByToken(payload || {}));
   ipcMain.handle('weibo:call', async (_e, payload) => weibo.call(payload));
   ipcMain.handle('weibo:upload', async (_e, payload) => weibo.uploadStatus(payload));
+  ipcMain.handle('ai:chat', async (_e, payload) => ai.chat(payload || {}));
 
   ipcMain.handle('shell:open-external', async (_e, url) => {
     try {

@@ -289,9 +289,9 @@ public partial class MainWindow
         {
             string text = tb.Text.Trim();
             if (text.Length == 0 && attached.Count == 0) return;
-            if (draft != null) _st.DeleteDraft(draft.Id);
             if (scheduleOn)
             {
+                if (draft != null) _st.DeleteDraft(draft.Id);
                 _st.Schedule(text, attached, schedAt);
                 CloseModal();
                 RefreshAfterAction();
@@ -299,12 +299,19 @@ public partial class MainWindow
             }
             else
             {
-                _st.PublishNow(text, attached);
+                var created = _st.PublishNow(text, attached);
+                if (created == null)
+                {
+                    Toast("发布失败：" + _st.LastError);
+                    _st.ClearLastError();
+                    return;
+                }
+                if (draft != null) _st.DeleteDraft(draft.Id);
                 CloseModal();
                 _page = "home";
                 RenderAll();
                 FeedScroll.ScrollToTop();
-                Toast("发布成功，已出现在首页");
+                Toast(_st.IsLive ? "发布成功，已发布到真实微博" + (attached.Count > 1 ? "（开放平台一次仅上传第一张图）" : "") : "发布成功，已出现在首页");
             }
         };
 
@@ -380,12 +387,18 @@ public partial class MainWindow
         var cancel = Ui.Button("取消", false, null, CloseModal, 13, 38, 16);
         var ok = Ui.Button("转发", true, Icons.Repost, () =>
         {
-            _st.Repost(origin, tb.Text.Trim() == "转发微博" ? "" : tb.Text);
+            var rp = _st.Repost(origin, tb.Text.Trim() == "转发微博" ? "" : tb.Text);
+            if (rp == null)
+            {
+                Toast("转发失败：" + _st.LastError);
+                _st.ClearLastError();
+                return;
+            }
             CloseModal();
             _page = "home";
             RenderAll();
             FeedScroll.ScrollToTop();
-            Toast("转发成功");
+            Toast(_st.IsLive ? "转发成功，已同步到真实微博" : "转发成功");
         }, 13, 38, 18);
         ok.Margin = new Thickness(8, 0, 0, 0);
         foot.Children.Add(cancel); foot.Children.Add(ok);
@@ -403,9 +416,9 @@ public partial class MainWindow
         return new PostActions
         {
             OpenDetail = p => ShowDetail(p),
-            Like = p => _st.ToggleLike(p),
-            Favorite = p => _st.ToggleFavorite(p),
-            Later = p => _st.ToggleLater(p),
+            Like = p => LiveAware(() => _st.ToggleLike(p), "已赞（同步到微博）"),
+            Favorite = p => LiveAware(() => _st.ToggleFavorite(p), "已同步到微博收藏"),
+            Later = p => LiveAware(() => _st.ToggleLater(p)),
             Repost = p => ShowRepost(p),
             Delete = p => ConfirmDeletePost(p),
             OpenImage = (p, i) => ShowImageViewer(p, i),
@@ -421,10 +434,11 @@ public partial class MainWindow
     public void ShowDetail(Post post)
     {
         if (post == null) return;
+        if (_st.IsLive) _st.EnsureLiveComments(post.Id);
         _detailPostId = post.Id;
         var act = DetailActions(post);
         var root = new StackPanel();
-        root.Children.Add(ModalHeader("微博详情", "完整内容与评论 · 离线演示数据", CloseModal));
+        root.Children.Add(ModalHeader("微博详情", _st.IsLive ? "真实微博数据 · 评论来自 api.weibo.com" : "完整内容与评论 · 离线演示数据", CloseModal));
 
         var scroll = new ScrollViewer
         {
@@ -468,14 +482,22 @@ public partial class MainWindow
             sendBtn.IsEnabled = tb.Text.Trim().Length > 0;
         }
         string replyTarget = null;
+        string replyCid = null;
         void SendComment()
         {
             string text = tb.Text.Trim();
             if (text.Length == 0) return;
-            _st.AddComment(post.Id, text, replyTarget);
+            var c = _st.AddComment(post.Id, text, replyTarget, replyCid);
+            if (c == null)
+            {
+                Toast("评论失败：" + _st.LastError);
+                _st.ClearLastError();
+                return;
+            }
             RefreshAfterAction();
+            if (_st.IsLive) _st.EnsureLiveComments(post.Id);
             ShowDetail(_st.PostOf(post.Id) ?? post);
-            Toast(replyTarget == null ? "评论成功" : $"已回复 @{replyTarget}");
+            Toast(replyTarget == null ? (_st.IsLive ? "评论成功，已发到真实微博" : "评论成功") : $"已回复 @{replyTarget}");
         }
         tb.TextChanged += (_, _) => UpdateSend();
         tb.KeyDown += (_, e) => { if (e.Key == Key.Enter && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { SendComment(); e.Handled = true; } };
@@ -563,6 +585,7 @@ public partial class MainWindow
                         aiTxt.Text = "AI 回复";
                         if (!r.Ok) { Toast("AI 回复失败：" + r.Error); return; }
                         replyTarget = cu.Name;
+                        replyCid = cm.Id;
                         tb.Text = r.Content;
                         cue.Text = $"回复 @{cu.Name} · 可修改后按 Ctrl+Enter 或点发送";
                         UpdateSend();
@@ -791,8 +814,9 @@ public partial class MainWindow
         sp.Children.Add(SectionLabel("账号与数据"));
         var accCard = Ui.Card(Ui.Col(6,
             Ui.Text($"当前账号：{_st.Me.Name}（@{_st.Me.Handle}） · {_st.S.Status}", 13, "TextPrimary"),
-            Ui.Text("离线演示模式：内置 30 条演示微博与 10 个虚构账号，所有改动保存在本地 state.json。", 12, "TextSecondary", lineHeight: 19),
+            Ui.Text(_st.IsLive ? "真实微博模式：数据来自 api.weibo.com，access_token 明文保存在本机 state.json。" : "离线演示模式：内置 30 条演示微博与 10 个虚构账号，所有改动保存在本地 state.json。点下方按钮可连接真实微博账号。", 12, "TextSecondary", lineHeight: 19),
             Ui.Row(8,
+                Ui.Button(_st.IsLive ? "真实微博账号：已连接（点击管理 / 退出）" : "连接真实微博账号（OAuth 2.0）", _st.IsLive, Icons.Link, () => ShowLiveLogin(false), 12.5, 32, 12),
                 Ui.Button("切换账号 / 五格快捷登录", false, Icons.Person, () => ShowLogin(true), 12.5, 32, 12),
                 Ui.Button("打开数据目录", false, Icons.Link, () => { try { OpenExternal(_st.DataDir); } catch { } }, 12.5, 32, 12),
                 Ui.Button("GitHub 仓库", false, Icons.Link, () => OpenExternal(AppState.RepoUrl), 12.5, 32, 12)
@@ -802,9 +826,9 @@ public partial class MainWindow
         // 开放平台
         sp.Children.Add(SectionLabel("开放平台接入"));
         var apiCard = Ui.Card(Ui.Col(6,
-            Ui.Text("C# 原生版为原生演示客户端，不包含真实微博开放平台 OAuth 凭据。", 12.5, "TextPrimary", bold: true),
-            Ui.Text("真实 OAuth 2.0 登录、关注/发文/评论接口与错误码中文映射已在同仓库 Electron 2.0 版中实现（需自备 App Key / App Secret）；C# 原生版保持离线演示，不连接微博服务器，也不会上传任何测试内容。", 12, "TextSecondary", lineHeight: 19),
-            Ui.Button("打开 Electron 版说明", false, Icons.Link, () => OpenExternal(AppState.RepoUrl + "#readme"), 12.5, 32, 12)
+            Ui.Text("C# 原生版直连微博开放平台 v2 API（OAuth 2.0）。", 12.5, "TextPrimary", bold: true),
+            Ui.Text("支持：关注流 / 我的关注分组 / 发微博（含单图上传 statuses/upload）/ 转发 / 删除（statuses/destroy）/ 评论与回复（comments/create、comments/reply）/ 点赞 / 收藏 / 搜索 / 真实评论的 AI 自动回复。需自备微博开放平台 App Key / App Secret 或 access_token；遇到 10014/10023 表示应用没有对应高级接口权限。", 12, "TextSecondary", lineHeight: 19),
+            Ui.Button("管理真实微博账号 / 重新授权", false, Icons.Link, () => ShowLiveLogin(false), 12.5, 32, 12)
         ), new Thickness(12, 10, 12, 12), 12, "QuoteBg", "QuoteBorder");
         apiCard.Margin = new Thickness(0, 0, 0, 2);
         sp.Children.Add(apiCard);
@@ -852,7 +876,7 @@ public partial class MainWindow
         hero.Children.Add(avatar);
         var name = Ui.Text("桌面微博", 23, "TextPrimary", bold: true); name.HorizontalAlignment = HorizontalAlignment.Center; name.Margin = new Thickness(0, 8, 0, 0);
         hero.Children.Add(name);
-        var ver = Ui.Text("v0.1.1 · 2013  →  v3.1.0 · 2026 · C# / WPF 原生版", 12.5, "AccentText", bold: true); ver.HorizontalAlignment = HorizontalAlignment.Center; ver.Margin = new Thickness(0, 3, 0, 0);
+        var ver = Ui.Text("v0.1.1 · 2013  →  v3.2.0 · 2026 · C# / WPF 原生版", 12.5, "AccentText", bold: true); ver.HorizontalAlignment = HorizontalAlignment.Center; ver.Margin = new Thickness(0, 3, 0, 0);
         hero.Children.Add(ver);
         root.Children.Add(hero);
 
@@ -868,12 +892,12 @@ public partial class MainWindow
         quote.BorderThickness = new Thickness(1);
         root.Children.Add(quote);
 
-        var story = Ui.Text("2013 年 6 月，一个用 WinForms 拖出来的 291×635 小窗口，只有 600 多 KB，却能登录、看关注、发微博、传一张图、定时发，还记得五个账号。十三年后，它先在 Electron 里重生，现在又有了 C# / WPF 原生版（v3.1，新增我的关注分组、删除微博与 AI 自动回复）——蓝鸟还在，水滴背景还在，五格快捷登录也一个没少。", 13, "TextSecondary", lineHeight: 22);
+        var story = Ui.Text("2013 年 6 月，一个用 WinForms 拖出来的 291×635 小窗口，只有 600 多 KB，却能登录、看关注、发微博、传一张图、定时发，还记得五个账号。十三年后，它先在 Electron 里重生，又有了 C# / WPF 原生版和 C++17 + WebView2 原生版。v3.2 接入真实微博开放平台（OAuth 2.0 / access_token、关注流、我的关注分组、发/转/评/赞/收藏/删除），AI 自动回复直接回复真实评论——蓝鸟还在，水滴背景还在，五格快捷登录也一个没少。", 13, "TextSecondary", lineHeight: 22);
         story.Margin = new Thickness(2, 0, 2, 10);
         root.Children.Add(story);
 
         var chips = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 12) };
-        foreach (var c in new[] { "C# · WPF · .NET 8", "XAML + 代码构建卡片", "浅色 / 深色 / 经典 2013", "离线演示 · 本地持久化", "2013 → 2026" })
+        foreach (var c in new[] { "C# · WPF · .NET 8", "XAML + 代码构建卡片", "浅色 / 深色 / 经典 2013", "真实微博 OAuth 2.0 / API", "AI 自动回复真实评论", "2013 → 2026" })
         {
             var pill = Ui.Pill(c, "ChipBg", "TextSecondary", 11, 9, 4);
             pill.Margin = new Thickness(3, 3, 3, 3);
@@ -1033,6 +1057,14 @@ public partial class MainWindow
         autoCb.Checked += (_, _) => { _st.S.AutoLogin = true; _st.Save(); };
         autoCb.Unchecked += (_, _) => { _st.S.AutoLogin = false; _st.Save(); };
         mid.Children.Add(autoCb);
+
+        // 真实微博登录入口（OAuth 2.0 / Access Token）
+        var liveBtn = Ui.Button(_st.IsLive ? "真实微博已登录 · 查看 / 切换授权" : "连接真实微博账号（OAuth 2.0 / Access Token）", _st.IsLive, Icons.Link, () => ShowLiveLogin(switching), 12, 34, 10);
+        liveBtn.Margin = new Thickness(0, 8, 0, 0);
+        mid.Children.Add(liveBtn);
+        var liveHint = Ui.Text("演示快捷位仅用于离线体验；真实刷微博请点上方按钮授权微博开放平台账号。", 10.5, "TextMuted", lineHeight: 15);
+        liveHint.Margin = new Thickness(0, 4, 0, 0);
+        mid.Children.Add(liveHint);
 
         var errText = Ui.Text("", 12, "Danger");
         errText.Margin = new Thickness(0, 6, 0, 0);

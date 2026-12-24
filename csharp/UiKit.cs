@@ -1,4 +1,7 @@
 using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -223,11 +226,68 @@ public static class Ui
     }
 
     private static readonly Dictionary<string, BitmapImage> ImgCache = new();
+    private static readonly HttpClient ImgHttp = CreateImgHttp();
+    private static HttpClient CreateImgHttp()
+    {
+        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 DesktopWeibo/3.2");
+        return h;
+    }
+
+    /// <summary>真实微博的头像/配图是 URL：下载到本机缓存后按本地文件加载（失败返回 null，用占位图）。</summary>
+    private static string RemoteToLocal(string url)
+    {
+        try
+        {
+            string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopWeiboCSharp", "imgcache");
+            Directory.CreateDirectory(dir);
+            string hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(url))).ToLowerInvariant();
+            if (url.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+            {
+                int comma = url.IndexOf(',');
+                if (comma < 0) return null;
+                string mime = url.Substring(5, Math.Max(0, url.IndexOf(';') - 5)).ToLowerInvariant();
+                string dext = mime.Contains("png") ? ".png" : mime.Contains("gif") ? ".gif" : mime.Contains("webp") ? ".webp" : ".jpg";
+                string df = System.IO.Path.Combine(dir, hash + dext);
+                if (File.Exists(df) && new FileInfo(df).Length > 0) return df;
+                byte[] db = Convert.FromBase64String(url.Substring(comma + 1));
+                if (db.Length == 0) return null;
+                string dtmp = df + ".tmp";
+                File.WriteAllBytes(dtmp, db);
+                File.Move(dtmp, df, overwrite: true);
+                return df;
+            }
+            string ext = ".jpg";
+            try
+            {
+                string p = new Uri(url).AbsolutePath;
+                string e = System.IO.Path.GetExtension(p).ToLowerInvariant();
+                if (e is ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".bmp") ext = e;
+            }
+            catch { }
+            string file = System.IO.Path.Combine(dir, hash + ext);
+            if (File.Exists(file) && new FileInfo(file).Length > 0) return file;
+            byte[] bytes = ImgHttp.GetByteArrayAsync(url).GetAwaiter().GetResult();
+            if (bytes == null || bytes.Length == 0) return null;
+            string tmp = file + ".tmp";
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, file, overwrite: true);
+            return file;
+        }
+        catch { return null; }
+    }
 
     public static BitmapImage LoadBitmap(string absPath, int decodeWidth = 0)
     {
-        if (string.IsNullOrEmpty(absPath) || !File.Exists(absPath)) return null;
-        string key = absPath + "|" + decodeWidth;
+        if (string.IsNullOrEmpty(absPath)) return null;
+        string localPath = absPath;
+        if (absPath.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || absPath.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || absPath.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+        {
+            localPath = RemoteToLocal(absPath);
+            if (string.IsNullOrEmpty(localPath)) return null;
+        }
+        if (!File.Exists(localPath)) return null;
+        string key = localPath + "|" + decodeWidth;
         if (ImgCache.TryGetValue(key, out var cached)) return cached;
         try
         {
@@ -235,7 +295,7 @@ public static class Ui
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-            bmp.UriSource = new Uri(absPath, UriKind.Absolute);
+            bmp.UriSource = new Uri(localPath, UriKind.Absolute);
             if (decodeWidth > 0) bmp.DecodePixelWidth = decodeWidth;
             bmp.EndInit();
             bmp.Freeze();

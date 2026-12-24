@@ -50,6 +50,9 @@ contextBridge.exposeInMainWorld('wb', {
     call: (p) => ipcRenderer.invoke('weibo:call', p),
     upload: (p) => ipcRenderer.invoke('weibo:upload', p),
   },
+  ai: {
+    chat: (p) => ipcRenderer.invoke('ai:chat', p),
+  },
   shell: {
     openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
     openDataDir: () => ipcRenderer.invoke('shell:open-data-dir'),

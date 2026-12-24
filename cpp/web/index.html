@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>桌面微博 · C++ 原生版 3.2</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 登录层 -->
+  <div id="loginLayer" class="login-layer hidden">
+    <div class="login-card">
+      <div class="login-hero">
+        <img class="lb-bird" src="../../assets/brand/bluebird.png" alt="蓝鸟" onerror="this.style.display='none'" />
+        <div class="lb-title">桌面微博</div>
+        <div class="lb-sub">2013 → 2026 · 蓝鸟归巢</div>
+        <div class="lb-feats">
+          <span>• 五个快捷登录位，一个没少</span>
+          <span>• 水滴背景与 copyrihtt 都在</span>
+          <span>• 这一次，用 C++ 原生重写</span>
+          <span>• 直连 api.weibo.com，真实刷微博</span>
+        </div>
+        <div class="lb-marks">桌面微博 v0.1.1 copyrihtt:wenguangjie</div>
+      </div>
+      <div class="login-body">
+        <div class="login-head">
+          <div>
+            <h2>连接真实微博</h2>
+            <p>微博开放平台 OAuth 2.0 / Access Token · 登录后刷到的是真实关注流</p>
+          </div>
+          <button class="btn small hidden" id="btnLoginBack" style="margin-left:auto;flex:none">← 返回微博</button>
+        </div>
+        <div class="login-slots" id="loginSlots"></div>
+        <div class="login-actions" id="loginStatus"></div>
+        <div class="login-section">
+          <div class="ls-title">方式一 · 微博开放平台 OAuth 2.0 授权（推荐）</div>
+          <label class="fld">App Key<input id="liKey" type="text" placeholder="微博开放平台 → 我的应用 → App Key" autocomplete="off" /></label>
+          <label class="fld">App Secret<input id="liSecret" type="password" placeholder="只用于本次换取 token，不会保存" autocomplete="off" /></label>
+          <label class="fld">Redirect URI（回调地址）<input id="liRedirect" type="text" value="https://api.weibo.com/oauth2/default.html" /></label>
+          <div class="row gap8">
+            <button class="btn" id="btnOpenAuth">1. 打开微博授权页</button>
+            <span class="hint">授权后把浏览器地址栏整段回调地址或 code 粘到下面</span>
+          </div>
+          <label class="fld">授权码 / 回调地址<input id="liCode" type="text" placeholder="https://api.weibo.com/oauth2/default.html?code=..." /></label>
+          <button class="btn primary" id="btnCodeLogin">2. 用授权码登录真实微博</button>
+        </div>
+        <div class="login-section">
+          <div class="ls-title">方式二 · 直接使用已有 Access Token</div>
+          <label class="fld">Access Token<input id="liToken" type="text" placeholder="已有 access_token 可直接粘贴" autocomplete="off" /></label>
+          <button class="btn primary" id="btnTokenLogin">用 Access Token 登录真实微博</button>
+        </div>
+        <div class="login-note">access_token 保存在本机 WebView2 存储中（仅当前电脑），只用于直连 api.weibo.com；App Secret 不落盘。接口返回 10014 / 10023 表示当前微博应用没有对应高级权限（如关注分组、搜索、部分写接口），需要到微博开放平台申请。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主界面 -->
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../../assets/brand/bluebird.png" alt="蓝鸟" onerror="this.style.display='none'" />
+        <div>
+          <div class="brand-name">桌面微博</div>
+          <div class="brand-sub" id="brandSub">C++ 原生版 · 3.2</div>
+        </div>
+      </div>
+      <nav class="nav" id="nav"></nav>
+      <div class="side-spacer"></div>
+      <div class="side-account" id="sideAccount"></div>
+      <div class="side-theme" id="sideTheme"></div>
+      <div class="side-foot">桌面微博 v0.1.1 copyrihtt:wenguangjie<br />2013 → 2026 · C++ / WebView2 原生版</div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="tb-title">
+          <h1 id="pageTitle">首页</h1>
+          <span id="pageSubtitle" class="muted"></span>
+          <span class="pill live-pill" id="livePill">真实微博</span>
+        </div>
+        <div class="tb-actions">
+          <div class="searchbox">
+            <input id="searchInput" type="search" placeholder="搜索真实微博（search/statuses）" />
+            <button class="btn small" id="btnSearch">搜索</button>
+          </div>
+          <button class="btn small" id="btnRefresh" title="刷新">刷新</button>
+          <button class="btn primary" id="btnCompose">发微博</button>
+        </div>
+      </header>
+      <div id="banner" class="banner hidden"></div>
+      <section id="content" class="content"></section>
+    </main>
+
+    <aside class="rightbar" id="rightbar"></aside>
+  </div>
+
+  <!-- 弹窗层 -->
+  <div id="modalLayer" class="modal-layer hidden">
+    <div id="modalCard" class="modal-card"></div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -564,8 +564,225 @@ module.exports = async function run(hooks) {
     return report;
   }
 
+  // =========================================================================
+  // 真实微博链路验收（对本地 mock 微博服务器；不接触真实账号）
+  // 环境变量：WB_API_BASE=http://127.0.0.1:8899/2/ WB_START=login WB_CAPTURE_FLOW=live
+  // =========================================================================
+  async function runLiveFlow() {
+    const checks = [];
+    const check = (name, ok, detail = '') => {
+      checks.push({ name, ok: !!ok, detail: String(detail) });
+      console.log('[check]', ok ? 'PASS' : 'FAIL', name, detail ? '— ' + detail : '');
+    };
+    const test = async (name, fn) => {
+      try { const r = await fn(); check(name, r && r.ok, r && r.detail); }
+      catch (err) { check(name, false, 'EXCEPTION: ' + (err && err.message || err)); }
+    };
+
+    let loginWin = null;
+    await waitFor(() => { const w = hooks.getLoginWindow(); if (w && !w.isDestroyed()) { loginWin = w; return true; } return false; }, 15000, 'login window');
+    hook(loginWin, 'login');
+    await waitFor(() => loginWin.webContents.executeJavaScript(`document.body.classList.contains('ready')`, true), 15000, 'login ready');
+    loginWin.setContentSize(1000, 660);
+    loginWin.center();
+    await sleep(500);
+    await loginWin.webContents.executeJavaScript(`document.querySelector('.lp-tabs button[data-tab="oauth"]').click()`, true);
+    await sleep(300);
+    await shot(loginWin, '01-login-oauth', 250);
+    await loginWin.webContents.executeJavaScript(`(() => {
+      const t = document.getElementById('oa-token');
+      t.value = 'MOCK_ACCESS_TOKEN';
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('oa-token-login').click();
+      return true;
+    })()`, true);
+
+    let mainWin = null;
+    await waitFor(() => { const w = hooks.getMainWindow(); if (w && !w.isDestroyed()) { mainWin = w; return true; } return false; }, 20000, 'main window after live token login');
+    hook(mainWin, 'main');
+    await waitReady(mainWin);
+    mainWin.setContentSize(1440, 900);
+    mainWin.center();
+    await waitFor(() => js(mainWin, `__wb.state.mode === 'live' && Object.values(__wb.state.live.feeds).some(f => f.loaded && f.posts.length > 0)`), 25000, 'live home feed');
+    await sleep(900);
+    await shot(mainWin, '01-home', 300);
+    await test('真实 Access Token 登录（经登录窗口 oauth.profile）：进入 live 模式并拉到关注流', async () => {
+      const r = await js(mainWin, `({ mode: __wb.state.mode, token: __wb.state.token, uid: __wb.state.account && __wb.state.account.uid, name: __wb.state.account && __wb.state.account.name, cards: document.querySelectorAll('#view .post-card').length, real: Object.values(__wb.state.live.posts).every(p => p.isLive) })`);
+      return { ok: r.mode === 'live' && r.token === 'MOCK_ACCESS_TOKEN' && r.uid === '1001' && r.name === '文少' && r.cards > 0 && r.real, detail: JSON.stringify(r) };
+    });
+
+    // 我的关注分组（真实 friendships/groups）
+    await js(mainWin, `__wb.navigate('following')`);
+    await waitFor(() => js(mainWin, `__wb.state.live.groupsLoaded === true`), 15000, 'live groups loaded');
+    await sleep(500);
+    await shot(mainWin, '02-following-groups', 300);
+    await test('我的关注：读取真实 friendships/groups 分组卡片', async () => {
+      const r = await js(mainWin, `({ cards: document.querySelectorAll('#view .group-card').length, names: __wb.state.live.groups.map(g => g.name), title: (document.querySelector('#center-top') || {}).textContent || '' })`);
+      return { ok: r.cards === 3 && r.names.includes('科技数码') && r.names.includes('广州同城') && r.names.includes('老同事'), detail: JSON.stringify(r) };
+    });
+
+    // 分组 1：正常分组时间线
+    await js(mainWin, `document.querySelector('[data-action="following-group"][data-group-id="1"]').click()`);
+    await waitFor(() => js(mainWin, `(() => { const e = __wb.state.live.feeds['following|1']; return e && e.loaded && e.posts.length > 0; })()`), 15000, 'group 1 feed');
+    await sleep(500);
+    await shot(mainWin, '03-group-tech', 300);
+    await test('进入分组「科技数码」：真实 friendships/groups/timeline 返回分组微博', async () => {
+      const r = await js(mainWin, `({ count: __wb.state.live.feeds['following|1'].posts.length, note: __wb.state.live.feeds['following|1'].note || '', cards: document.querySelectorAll('#view .post-card').length })`);
+      return { ok: r.count > 0 && r.cards > 0, detail: JSON.stringify(r) };
+    });
+
+    // 分组 2：timeline 10014 → 自动降级 members + home_timeline 过滤
+    await js(mainWin, `__wb.navigate('following', { groupId: '2' })`);
+    await waitFor(() => js(mainWin, `(() => { const e = __wb.state.live.feeds['following|2']; return e && e.loaded && e.posts.length > 0; })()`), 15000, 'group 2 fallback feed');
+    await sleep(500);
+    await shot(mainWin, '04-group-fallback', 300);
+    await test('分组「广州同城」10014 权限不足：自动降级为分组成员 + 关注流过滤', async () => {
+      const r = await js(mainWin, `({ count: __wb.state.live.feeds['following|2'].posts.length, note: __wb.state.live.feeds['following|2'].note || '', authors: [...new Set(__wb.state.live.feeds['following|2'].posts.map(p => (__wb.state.live.users[p.authorId] || {}).name))] })`);
+      return { ok: r.count > 0 && r.note.includes('降级') && r.authors.includes('广州吃喝玩乐'), detail: JSON.stringify(r) };
+    });
+
+    // 热门
+    await js(mainWin, `__wb.navigate('hot')`);
+    await waitFor(() => js(mainWin, `(() => { const e = __wb.state.live.feeds['hot']; return e && e.loaded && e.posts.length > 0; })()`), 15000, 'hot feed');
+    await sleep(450);
+    await shot(mainWin, '05-hot', 300);
+
+    // 消息：真实 comments/to_me + statuses/mentions
+    await js(mainWin, `__wb.navigate('notifications')`);
+    await waitFor(() => js(mainWin, `__wb.state.live.notifs && __wb.state.live.notifs.loaded === true && (__wb.state.live.notifs.comments || []).length > 0`), 15000, 'live notifications');
+    await sleep(500);
+    await shot(mainWin, '06-messages-comments', 300);
+    await test('消息：真实 comments/to_me 显示别人对我微博的评论，并可打开原微博详情', async () => {
+      const r = await js(mainWin, `(async () => {
+        const nf = __wb.state.live.notifs;
+        const items = document.querySelectorAll('#view .notif-item').length;
+        const first = document.querySelector('#view .notif-item');
+        if (first) first.click();
+        await new Promise(r => setTimeout(r, 600));
+        const modal = !!document.querySelector('#modal-root .detail-modal');
+        const detailText = (document.querySelector('#modal-root .detail-modal') || {}).textContent || '';
+        window.__wb.modals.close();
+        return { comments: (nf.comments || []).length, mentions: (nf.mentions || []).length, items, modal, hasComment: detailText.includes('评论') };
+      })()`);
+      return { ok: r.comments > 0 && r.items === r.comments && r.modal, detail: JSON.stringify(r) };
+    });
+
+    // AI 设置：通过设置弹窗 UI 填入 mock OpenAI 兼容服务
+    await js(mainWin, `__wb.modals.openSettings('ai')`);
+    await sleep(450);
+    await js(mainWin, `(() => {
+      const set = (id, v) => { const el = document.getElementById(id); if (el) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } };
+      set('ai-base', 'http://127.0.0.1:8899/v1');
+      set('ai-key', 'test-key');
+      set('ai-model', 'mock-model');
+      set('ai-maxscan', '5');
+      const sw = document.querySelector('[data-ai-toggle="autoReply"]');
+      if (sw && !sw.classList.contains('on')) sw.click();
+      return true;
+    })()`);
+    await sleep(500);
+    await shot(mainWin, '08-ai-settings', 300);
+    await js(mainWin, `document.querySelector('[data-m-act="ai-run-once"]').click()`);
+    await waitFor(() => js(mainWin, `(() => { const c = __wb.state.data.ai; return !!(c && c.lastScanAt && c.repliedCids && c.repliedCids.length > 0 && !__wb.state.live.ai.running); })()`), 30000, 'AI auto reply real comments');
+    await sleep(500);
+    await shot(mainWin, '09-ai-settings-after-scan', 300);
+    await test('AI 自动回复：大模型生成回复并通过 comments/reply 真实回复我微博下的评论', async () => {
+      const r = await js(mainWin, `({ base: __wb.state.data.ai.baseUrl, model: __wb.state.data.ai.model, auto: __wb.state.data.ai.autoReply, replied: (__wb.state.data.ai.repliedCids || []).length, last: __wb.state.data.ai.lastResult || '' })`);
+      return { ok: r.base.includes('127.0.0.1:8899') && r.auto === true && r.replied > 0, detail: JSON.stringify(r) };
+    });
+    await js(mainWin, `window.__wb.modals.close()`);
+    await sleep(350);
+
+    // 详情：检查 AI 回复出现在评论区
+    const aiPostId = await js(mainWin, `(() => { const p = Object.values(__wb.state.live.posts).find(x => (__wb.state.live.comments[x.id] || []).some(c => c.isAi)); return p ? p.id : ''; })()`);
+    if (aiPostId) {
+      await js(mainWin, `__wb.modals.openDetail(${JSON.stringify(aiPostId)})`);
+      await sleep(700);
+      await shot(mainWin, '10-detail-ai-replies', 300);
+    }
+    await test('详情弹窗：AI 自动回复以真实评论形式出现（带「AI」标记）', async () => {
+      const r = await js(mainWin, `({ postId: ${JSON.stringify(aiPostId)}, aiMarks: document.querySelectorAll('#modal-root .comment-ai, #modal-root .ai-badge, #modal-root [data-ai="1"]').length, text: (document.querySelector('#modal-root .detail-modal') || {}).textContent || '' })`);
+      const hasKnown = r.text.includes('已回复') || r.text.includes('AI') || r.text.includes('mock-model');
+      return { ok: !!r.postId && hasKnown, detail: JSON.stringify({ postId: r.postId, aiMarks: r.aiMarks, hasKnown }) };
+    });
+    await js(mainWin, `window.__wb.modals.close()`);
+    await sleep(300);
+
+    // 发布测试微博（纯文本 + 真实 multipart 图片上传）
+    const e2ePublish = await js(mainWin, `(async () => {
+      const t1 = await __wb.actions.publishPost({ text: '[E2E] Electron 真实发布测试（稍后自动删除）', images: [] });
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+      const g = c.getContext('2d'); g.fillStyle = '#ff8200'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.fillRect(16, 16, 32, 32);
+      const dataUrl = c.toDataURL('image/png');
+      const t2 = await __wb.actions.publishPost({ text: '[E2E] Electron 真实图片上传测试（稍后自动删除）', images: [dataUrl] });
+      return { t1: t1.ok ? t1.post.id : null, e1: t1.error || '', t2: t2.ok ? t2.post.id : null, e2: t2.error || '', img: t2.ok ? (t2.post.images || []).length : 0 };
+    })()`);
+    check('发布：statuses/update 纯文本 + statuses/upload multipart 图片上传 均被 mock 接收', !!(e2ePublish.t1 && e2ePublish.t2), JSON.stringify(e2ePublish));
+
+    // 赞 / 收藏 / 评论 / 转发 / 搜索（均走真实接口）
+    const postId = e2ePublish.t1 || '';
+    const interact = await js(mainWin, `(async () => {
+      const pid = ${JSON.stringify(postId)};
+      const out = {};
+      try { await wb.weibo.call({ token: __wb.state.token, endpoint: 'attitudes/create', params: { id: pid }, method: 'POST' }); out.like = 'ok'; } catch (e) { out.like = String(e.message || e); }
+      try { await wb.weibo.call({ token: __wb.state.token, endpoint: 'favorites/create', params: { id: pid }, method: 'POST' }); out.fav = 'ok'; } catch (e) { out.fav = String(e.message || e); }
+      try { await __wb.actions.addComment(pid, 'E2E 评论测试（随测试微博一起删除）'); out.comment = 'ok'; } catch (e) { out.comment = String(e.message || e); }
+      try { const rr = await wb.weibo.call({ token: __wb.state.token, endpoint: 'statuses/repost', params: { id: pid, status: 'E2E 转发测试' }, method: 'POST' }); out.repost = 'ok'; out.repostId = String(rr.idstr || rr.id || ''); } catch (e) { out.repost = String(e.message || e); out.repostId = ''; }
+      return out;
+    })()`);
+    check('互动：attitudes/create、favorites/create、comments/create、statuses/repost 真实落库', interact.like === 'ok' && interact.fav === 'ok' && interact.comment === 'ok' && interact.repost === 'ok', JSON.stringify(interact));
+
+    await js(mainWin, `__wb.navigate('search', { q: '咖啡' })`);
+    await waitFor(() => js(mainWin, `(() => { const e = Object.values(__wb.state.live.feeds).find(f => f.loaded && f.posts.length > 0 && f.posts.some(p => p.text.includes('咖啡'))); return !!e; })()`), 15000, 'live search feed');
+    await sleep(450);
+    await shot(mainWin, '11-search', 300);
+    await test('搜索：search/statuses 真实搜索关键词', async () => {
+      const r = await js(mainWin, `({ cards: document.querySelectorAll('#view .post-card').length, q: __wb.state.route.params.q })`);
+      return { ok: r.cards > 0 && r.q === '咖啡', detail: JSON.stringify(r) };
+    });
+
+    // 我的微博 + 通过卡片菜单删除测试微博（真实 statuses/destroy）
+    await js(mainWin, `__wb.navigate('mine')`);
+    await waitFor(() => js(mainWin, `(() => { const e = __wb.state.live.feeds['mine']; return e && e.loaded && !e.loading; })()`), 15000, 'mine feed loaded');
+    await sleep(500);
+    await shot(mainWin, '12-mine-with-test-posts', 300);
+    const delResult = await js(mainWin, `(async () => {
+      window.confirm = () => true;
+      const ids = [${JSON.stringify(e2ePublish.t1 || '')}, ${JSON.stringify(e2ePublish.t2 || '')}, ${JSON.stringify(interact.repostId || '')}].filter(Boolean);
+      const out = [];
+      for (const id of ids) {
+        // 直接调用页面真实删除链路（卡片菜单 → 删除按钮），确保 live 自己微博也有删除入口
+        const menuBtn = document.querySelector('.post-card[data-post-id="' + id + '"] [data-action="more-post"]');
+        let viaMenu = false;
+        if (menuBtn) {
+          menuBtn.click();
+          await new Promise(r => setTimeout(r, 180));
+          const del = document.querySelector('#pop-root [data-action="delete-post"]');
+          viaMenu = !!del;
+          if (del) del.click();
+        }
+        await new Promise(r => setTimeout(r, 900));
+        out.push({ id, viaMenu, existsLocally: !!__wb.state.live.posts[id] });
+      }
+      return out;
+    })()`);
+    await sleep(600);
+    await shot(mainWin, '13-after-delete', 300);
+    check('删除自己的真实微博：卡片菜单出现「删除微博」并调用 statuses/destroy（含 live 帖子与转发）', Array.isArray(delResult) && delResult.length >= 2 && delResult.every((x) => x.viaMenu && !x.existsLocally), JSON.stringify(delResult));
+
+    const report = {
+      flow: 'live', ranAt: new Date().toISOString(),
+      passed: checks.filter((c) => c.ok).length, failed: checks.filter((c) => !c.ok).length,
+      checks, errors, logs: logs.slice(-100),
+      publishedIds: e2ePublish,
+    };
+    fs.writeFileSync(path.join(outDir, 'verify-live.json'), JSON.stringify(report, null, 2), 'utf8');
+    console.log(`[capture] live flow done: ${report.passed} passed, ${report.failed} failed, ${errors.length} console errors`);
+    return report;
+  }
+
   try {
-    const report = flow === 'login' ? await runLoginFlow() : await runMainFlow();
+    const report = flow === 'login' ? await runLoginFlow() : (flow === 'live' ? await runLiveFlow() : await runMainFlow());
     await sleep(400);
     app.exit(report.failed > 0 ? 2 : 0);
   } catch (err) {

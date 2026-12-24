@@ -6,6 +6,15 @@ const MAX_CHARS = 2000;
 const REPOST_MAX = 140;
 const EMOJIS = ['😀', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇', '🙂', '😉', '😍', '🥰', '😘', '😋', '😜', '🤪', '🤓', '😎', '🥳', '😏', '😒', '😞', '😢', '😭', '😤', '😠', '🤯', '😳', '🥺', '🤔', '🤭', '🫠', '🫡', '🤗', '🤫', '😴', '🥱', '🤤', '😪', '🫶', '👍', '👎', '👏', '🙌', '🙏', '💪', '👌', '✌️', '🤝', '❤️', '🧡', '💛', '💚', '💙', '💜', '🔥', '✨', '🎉', '🎊', '🌹', '☕', '🍜', '🍰', '🐱', '🐦', '🌱', '🌙', '☀️', '🌈', '📷', '💻', '🎧', '🚀', '💡', '✅', '❌', '👀', '💬'];
 
+const AI_PRESETS = [
+  ['DeepSeek', 'https://api.deepseek.com', 'deepseek-chat'],
+  ['OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'],
+  ['通义千问', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
+  ['Moonshot', 'https://api.moonshot.cn/v1', 'moonshot-v1-8k'],
+  ['硅基流动', 'https://api.siliconflow.cn/v1', 'Qwen/Qwen2.5-7B-Instruct'],
+  ['Ollama 本地', 'http://127.0.0.1:11434/v1', 'qwen2.5:7b'],
+];
+
 export function createModals(ctx) {
   const { state, wb, toast } = ctx;
   const root = document.getElementById('modal-root');
@@ -350,7 +359,7 @@ export function createModals(ctx) {
   // 详情 + 评论
   // =========================================================================
   function openDetail(postId) {
-    detail = { postId, replyTo: null, text: '', loading: false };
+    detail = { postId, replyTo: null, replyCid: null, draftText: '', text: '', loading: false };
     state.ui.modal = { type: 'detail', postId };
     render();
     ctx.actions.loadLiveComments(postId).then((loaded) => {
@@ -375,12 +384,14 @@ export function createModals(ctx) {
                 <button class="comment-name" data-profile="${U.escAttr(c.authorId)}">${U.esc(cu.name)}</button>
                 ${cu.verified ? `<span class="verified ${cu.verified === 'blue' ? 'blue' : ''}">${ctx.VERIFIED}</span>` : ''}
                 ${c.authorId === post.authorId ? '<span class="chip chip-soft">作者</span>' : ''}
+                ${c.isAi ? `<span class="chip chip-soft" data-ai="1" title="由本机配置的大模型生成并经 comments/reply 真实发出">${icon('sparkles', 11)}AI 自动回复</span>` : ''}
                 <span class="comment-time">${U.fmtTime(c.createdAt)}</span>
               </div>
               <div class="comment-text">${c.replyTo ? `<span class="muted">回复 </span><span class="mention">@${U.esc(c.replyTo)}</span>：` : ''}${U.linkify(c.text)}</div>
               <div class="comment-actions">
                 <button class="comment-act ${c.likedByMe ? 'liked' : ''}" data-m-act="like-comment" data-comment-id="${U.escAttr(c.id)}">${icon('heart', 13)}<span>${c.likes || (c.likedByMe ? 1 : '赞')}</span></button>
-                <button class="comment-act" data-m-act="reply-comment" data-name="${U.escAttr(cu.name)}">${icon('comment', 13)}回复</button>
+                <button class="comment-act" data-m-act="reply-comment" data-name="${U.escAttr(cu.name)}" data-comment-id="${U.escAttr(c.id)}">${icon('comment', 13)}回复</button>
+                ${state.mode === 'live' && c.authorId !== u.id ? `<button class="comment-act" data-m-act="ai-reply" data-comment-id="${U.escAttr(c.id)}" data-name="${U.escAttr(cu.name)}" data-text="${U.escAttr(c.text || '')}">${icon('sparkles', 13)}AI 回复</button>` : ''}
               </div>
             </div>
           </div>`;
@@ -402,7 +413,7 @@ export function createModals(ctx) {
         <div class="comment-input-row">
           <img class="avatar sm" src="${U.safeImg(u.avatar)}" alt="">
           <div class="ci-box">
-            <textarea id="detail-comment" rows="1" placeholder="${detail.replyTo ? `回复 @${U.escAttr(detail.replyTo)}：` : '说点什么…（Ctrl + Enter 发送）'}" maxlength="380"></textarea>
+            <textarea id="detail-comment" rows="1" placeholder="${detail.replyTo ? `回复 @${U.escAttr(detail.replyTo)}：` : '说点什么…（Ctrl + Enter 发送）'}" maxlength="380">${U.esc(detail.draftText || '')}</textarea>
             <div class="ci-foot">
               ${detail.replyTo ? `<span class="comment-reply-to">回复 @${U.esc(detail.replyTo)} <button class="link-btn" data-m-act="cancel-reply" style="font-size:11.5px">取消</button></span>` : '<span class="comment-reply-to">友善发言，理性讨论</span>'}
               <button class="btn btn-primary btn-sm" data-m-act="send-comment">发布</button>
@@ -421,8 +432,10 @@ export function createModals(ctx) {
     if (!text) { toast('说点什么吧', 'info'); if (ta) ta.focus(); return; }
     if (text.length > 380) { toast('评论太长了（最多 380 字）', 'error'); return; }
     try {
-      await ctx.actions.addComment(detail.postId, text, detail.replyTo);
+      await ctx.actions.addComment(detail.postId, text, detail.replyTo, detail.replyCid);
       detail.replyTo = null;
+      detail.replyCid = null;
+      detail.draftText = '';
       if (ta) ta.value = '';
       toast('评论成功', 'success');
       render();
@@ -628,12 +641,14 @@ export function createModals(ctx) {
     const tabs = [
       ['appearance', '外观与主题', 'palette'],
       ['account', '账号与登录', 'user'],
+      ['ai', 'AI 自动回复', 'sparkles'],
       ['behavior', '行为与托盘', 'monitor'],
       ['data', '数据与关于', 'database'],
     ];
     let pane = '';
     if (settingsTab === 'appearance') pane = paneAppearance(s);
     else if (settingsTab === 'account') pane = paneAccount();
+    else if (settingsTab === 'ai') pane = paneAI();
     else if (settingsTab === 'behavior') pane = paneBehavior(s);
     else pane = paneData();
 
@@ -737,7 +752,51 @@ export function createModals(ctx) {
       </div>`;
   }
 
-  function paneBehavior(s) {
+  function paneAI() {
+    const cfg = ctx.aiCfg ? ctx.aiCfg() : (state.data.ai || {});
+    return `<h3>AI 自动回复</h3>
+      <div class="pane-desc">把大模型接进来，自动回复你微博下网友的真实评论。配置保存在本机 data.json；API Key 为明文保存，请勿在公用电脑上填写。</div>
+      <div class="set-section">
+        <div class="set-section-title">服务商预设（点击一键填入）</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          ${AI_PRESETS.map(([n, b, m]) => `<button class="btn btn-soft btn-sm" data-m-act="ai-preset" data-base="${U.escAttr(b)}" data-model="${U.escAttr(m)}">${U.esc(n)}</button>`).join('')}
+        </div>
+      </div>
+      <div class="set-section">
+        <div class="set-section-title">大模型配置（OpenAI 兼容 /chat/completions）</div>
+        <div class="ai-form">
+          <label>Base URL<input id="ai-base" class="input" type="text" value="${U.escAttr(cfg.baseUrl || '')}" placeholder="https://api.deepseek.com 或 https://api.openai.com/v1"></label>
+          <label>API Key<input id="ai-key" class="input" type="password" value="${U.escAttr(cfg.apiKey || '')}" placeholder="sk-...（Ollama 本地可留空）"></label>
+          <label>模型<input id="ai-model" class="input" type="text" value="${U.escAttr(cfg.model || '')}" placeholder="deepseek-chat / gpt-4o-mini / qwen-plus"></label>
+          <label>回复风格（System Prompt）<textarea id="ai-prompt" class="textarea" rows="3">${U.esc(cfg.systemPrompt || '')}</textarea></label>
+          <div class="ai-form-row">
+            <label>每条最多字数<input id="ai-maxchars" class="input" type="number" min="10" max="300" value="${Number(cfg.maxChars) || 80}"></label>
+            <label>每轮最多回复<input id="ai-maxscan" class="input" type="number" min="1" max="5" value="${Number(cfg.maxPerScan) || 2}"></label>
+            <label>轮询间隔（秒）<input id="ai-interval" class="input" type="number" min="10" max="600" value="${Number(cfg.intervalSec) || 20}"></label>
+          </div>
+        </div>
+      </div>
+      <div class="set-section">
+        <div class="set-section-title">自动回复开关</div>
+        <div class="set-row">
+          <div class="sr-main"><div class="sr-label">自动回复我微博下的真实评论</div><div class="sr-help">只处理我发出的微博下、别人发的、尚未回复过的评论；通过 comments/reply 真实回复。需要当前为开放平台账号。</div></div>
+          <div class="sr-control"><button class="switch ${cfg.autoReply ? 'on' : ''}" data-ai-toggle="autoReply" role="switch" aria-checked="${!!cfg.autoReply}"></button></div>
+        </div>
+        <div class="set-row">
+          <div class="sr-main"><div class="sr-label">最近一次扫描</div><div class="sr-help">${U.esc(cfg.lastResult || '还没有扫描过')}${cfg.lastScanAt ? ' · ' + U.esc(new Date(cfg.lastScanAt).toLocaleString()) : ''}</div></div>
+          <div class="sr-control"><button class="btn btn-soft btn-sm" data-m-act="ai-run-once">${icon('play', 14)}立即扫描</button></div>
+        </div>
+      </div>
+      <div class="set-section">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-primary" data-m-act="ai-save">${icon('check', 15)}保存配置</button>
+          <button class="btn btn-soft" data-m-act="ai-test">${icon('sparkles', 15)}测试连接</button>
+          <span id="ai-test-status" class="muted" style="font-size:12px"></span>
+        </div>
+      </div>`;
+  }
+
+function paneBehavior(s) {
     const statuses = ['在线', '隐身', '忙碌', '离开'];
     return `<h3>行为与托盘</h3>
       <div class="pane-desc">保留旧版「点关闭躲进托盘」的习惯，也保留托盘里的四个在线状态。</div>
@@ -862,6 +921,28 @@ export function createModals(ctx) {
     </div>`;
   }
 
+  function readAiForm() {
+    const val = (id, fallback = '') => { const el = root.querySelector('#' + id); return el ? el.value : fallback; };
+    return {
+      baseUrl: val('ai-base').trim(),
+      apiKey: val('ai-key').trim(),
+      model: val('ai-model').trim(),
+      systemPrompt: val('ai-prompt').trim(),
+      maxChars: Math.max(10, Math.min(300, Number(val('ai-maxchars', '80')) || 80)),
+      maxPerScan: Math.max(1, Math.min(5, Number(val('ai-maxscan', '2')) || 2)),
+      intervalSec: Math.max(10, Math.min(600, Number(val('ai-interval', '20')) || 20)),
+    };
+  }
+
+  async function saveAiForm(silent = false) {
+    const cfg = ctx.aiCfg();
+    Object.assign(cfg, readAiForm());
+    state.data.ai = cfg;
+    await wb.data.save(state.data);
+    if (!silent) toast('AI 配置已保存', 'success');
+    return cfg;
+  }
+
   // =========================================================================
   // 事件绑定（一次性）
   // =========================================================================
@@ -880,6 +961,17 @@ export function createModals(ctx) {
     if (setTheme) { await ctx.applySetting('theme', setTheme.dataset.setTheme); render(); return; }
     const setAccent = e.target.closest('[data-set-accent]');
     if (setAccent) { await ctx.applySetting('accent', setAccent.dataset.setAccent); render(); return; }
+    const aiToggle = e.target.closest('[data-ai-toggle]');
+    if (aiToggle) {
+      const cfg = ctx.aiCfg();
+      // 开关会触发重绘：先把表单里刚填的 Base URL / Key / 模型存进 cfg，避免用户填完再点开关时输入被清空
+      if (root.querySelector('#ai-base')) Object.assign(cfg, readAiForm());
+      cfg.autoReply = !cfg.autoReply;
+      await wb.data.save(state.data);
+      render();
+      toast(cfg.autoReply ? '已开启 AI 自动回复（真实评论）' : '已关闭 AI 自动回复', 'info');
+      return;
+    }
     const toggle = e.target.closest('[data-toggle]');
     if (toggle) {
       const key = toggle.dataset.toggle;
@@ -965,10 +1057,58 @@ export function createModals(ctx) {
       case 'reply-comment':
         if (detail) {
           detail.replyTo = actEl.dataset.name || '';
+          detail.replyCid = actEl.dataset.commentId || null;
           render();
           const ta = root.querySelector('#detail-comment');
           if (ta) { ta.focus(); }
         }
+        break;
+      case 'ai-reply':
+        if (detail) {
+          const oldHTML = actEl.innerHTML;
+          actEl.disabled = true;
+          actEl.innerHTML = '生成中…';
+          try {
+            const reply = await ctx.actions.aiDraftReply(detail.postId, actEl.dataset.commentId, actEl.dataset.name || '', actEl.dataset.text || '');
+            detail.replyTo = actEl.dataset.name || '';
+            detail.replyCid = actEl.dataset.commentId || null;
+            detail.draftText = reply;
+            render();
+            const ta = root.querySelector('#detail-comment');
+            if (ta) { ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch { /* ignore */ } }
+            toast('AI 草稿已填入，可以改完再发送', 'success');
+          } catch (err) {
+            actEl.disabled = false;
+            actEl.innerHTML = oldHTML;
+            toast('AI 生成失败：' + (err && err.message ? err.message : '未知错误'), 'error');
+          }
+        }
+        break;
+      case 'ai-preset': {
+        const b = root.querySelector('#ai-base');
+        const m = root.querySelector('#ai-model');
+        if (b) b.value = actEl.dataset.base || '';
+        if (m) m.value = actEl.dataset.model || '';
+        toast('已填入预设，点击「保存配置」生效', 'info');
+        break;
+      }
+      case 'ai-save':
+        try { await saveAiForm(false); render(); } catch (err) { toast('保存失败：' + (err && err.message ? err.message : '未知错误'), 'error'); }
+        break;
+      case 'ai-test': {
+        const st = root.querySelector('#ai-test-status');
+        const vals = readAiForm();
+        if (st) st.textContent = '正在请求大模型…';
+        try {
+          const r = await wb.ai.chat({ ...vals, maxChars: 30, prompt: '请只回复：连接测试成功' });
+          if (st) st.textContent = '✓ 连接成功：' + (r && r.text ? r.text : '');
+        } catch (err) {
+          if (st) st.textContent = '✗ ' + (err && err.message ? err.message : '连接失败');
+        }
+        break;
+      }
+      case 'ai-run-once':
+        ctx.actions.runAiScan(true);
         break;
       case 'send-repost': sendRepost(); break;
       case 'lb-close': close(); break;
@@ -989,6 +1129,7 @@ export function createModals(ctx) {
       if (composer) composer.text = t.value;
       updateComposerCounter();
     } else if (t.id === 'detail-comment') {
+      if (detail) detail.draftText = t.value;
       t.style.height = 'auto';
       t.style.height = Math.min(110, t.scrollHeight) + 'px';
     } else if (t.id === 'repost-text' && repost) {

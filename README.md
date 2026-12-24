@@ -1,141 +1,147 @@
 # 桌面微博 · Desktop Weibo（2013 → 2026）
 
-把 2013 年用 WinForms 写的「桌面微博 v0.1.1」重新做成了现代桌面客户端，同时保留蓝鸟图标、水滴背景、五格快捷登录位，以及那句写错的 `桌面微博v0.1.1 copyrihtt:wenguangjie`。
+把 2013 年用 WinForms 写的「桌面微博 v0.1.1」重新做成现代桌面客户端：**Electron、C# / WPF、C++ / Win32 三个版本都能真实连接微博开放平台**，不是演示壳；同时保留蓝鸟图标、水滴背景、五格快捷登录位、2013 经典皮肤，以及原版那句写错的 `桌面微博v0.1.1 copyrihtt:wenguangjie`。
 
-> **状态（2026-12-25）**
-> - Electron 2.0：已完成（既有成果，源码在 `electron/`）
-> - C# / WPF 原生版 **v3.1.0**：已完成，本轮按反馈补齐功能并截图验收
-> - C++ 原生版：**尚未开始**（原因见文末与 [`docs/过程记录.md`](docs/过程记录.md)）
+> **状态（2026-12-25）**：三端真实微博功能均已补齐、构建并通过本地 mock 端到端验收，Release 已发布。
+>
+> | 版本 | 目录 | 技术栈 | 版本号 | Release 资源 |
+> |---|---|---|---|---|
+> | Electron 版 | `electron/` | Electron 45 + 原生 HTML/CSS/JS | **v2.1.0** | `DesktopWeibo-Electron-v2.1.0-win-x64.zip`（便携版 exe） |
+> | C# 原生版 | `csharp/` | C# / WPF / .NET 8 自包含单文件 | **v3.2.0** | `DesktopWeibo-CSharp-v3.2.0-win-x64.zip`（`DesktopWeibo.exe`） |
+> | C++ 原生版 | `cpp/` | C++17 + Win32 + WebView2 + WinHTTP | **v3.2.0** | `DesktopWeibo-CPP-v3.2.0-win-x64.zip` |
 
-## 三端对照
+## 三端都具备的真实微博功能
 
-| 版本 | 目录 | 状态 | 技术栈 | 产物 |
-|---|---|---|---|---|
-| Electron 2.0 | `electron/` | 已完成（既有） | Electron + 原生 CSS | 本地 `dist\桌面微博-2.0.0-便携版.exe`（未入库） |
-| **C# 3.1.0** | `csharp/` | **本轮已更新** | .NET 8 + WPF + 自绘卡片 | `csharp/publish/DesktopWeibo.exe`（单文件自包含，71.3 MB） |
-| C++ | `cpp/` | 尚未开始 | 计划 Win32 + GDI+ | — |
+三端默认都直连 `https://api.weibo.com`，正式运行时不会读取任何 mock 环境变量：
 
-三端共享 `assets/`（品牌图、演示配图、2013 旧版素材）与 `data/demo.json`（10 个演示账号、30 条微博、25 组评论、10 条热搜）。C# 发布时会把两者打成 `bundle.zip` 内嵌进 exe，首次运行解包到 `%LOCALAPPDATA%\DesktopWeibo\bundle-<版本>`，因此单文件 exe 可以脱离仓库运行。
+- **真实登录**：微博开放平台 OAuth 2.0 —— 填 App Key / App Secret / 回调地址，打开授权页（或窗口内授权）拿 code 换 Access Token；也支持直接粘贴已有 Access Token。登录窗保留 2013 年的五个快捷位。
+- **关注流**：`statuses/home_timeline`。
+- **我的关注 / 分组**：`friendships/groups` 真实分组卡片 → `friendships/groups/timeline` 分组时间线；若开放平台返回 10014 等权限错误，自动降级为 `friendships/groups/members` 取成员，再从关注流里按作者过滤，并明确提示「已降级」；不会假装成功。
+- **热门**：`statuses/public_timeline`。
+- **消息**：`comments/to_me`（评论我的）+ `statuses/mentions`（@ 提到我），点评论通知可打开原微博详情。
+- **我的微博**：`statuses/user_timeline`。
+- **收藏 / 稍后再看**：`favorites/favorites`、`favorites/create`、`favorites/destroy`；稍后再看为本机列表。
+- **搜索**：`search/statuses`。
+- **发微博**：纯文本 `statuses/update`；单图走 `statuses/upload` 真实 multipart 上传。
+- **转发 / 评论 / 回复**：`statuses/repost`、`comments/create`、`comments/reply`、`comments/show`。
+- **点赞 / 收藏 / 关注**：`attitudes/create|destroy`、`favorites/create|destroy`、`friendships/create|destroy`。
+- **删除自己的微博**：只对自己发出的微博显示「删除」（卡片按钮或 `…` 菜单），调用 `statuses/destroy`；别人的微博没有删除入口，底层同样校验作者。
+- **AI 自动回复（内嵌，任意电脑可迁移）**：在客户端里填大模型 **Base URL / API Key / 模型**（任意 OpenAI 兼容 `/chat/completions`：DeepSeek、OpenAI、通义千问、Moonshot、硅基流动、本地 Ollama 等）。开启后定时拉取我最近微博的 `comments/show`，跳过自己 / 已回复的评论，调用大模型生成回复，再通过 `comments/reply` 真实发出；详情里还可对单条评论生成 AI 回复草稿。配置保存在本机，换电脑重填即可。
+- **旧版痕迹**：蓝鸟、水滴背景、五格快捷位、`copyrihtt:wenguangjie`、2013 经典皮肤（浅色 / 深色 / 经典三主题）。
 
-## C# v3.1.0 新增 / 修改
+### 三端差异与已知边界
 
-### 1. 我的关注 · 分组
-- 侧边栏新增 **「我的关注」** 入口：展示我关注的博主头像墙、全部关注时间线，以及 5 个分组卡片（组名、简介、成员、微博数、最新一条预览、进入分组按钮）。
-- 内置分组：**特别关注 / 互相关注 / 科技数码 / 广州生活 / 美食与猫**；可在 `data/demo.json` 对应的 `AppState.DefaultGroups()` 中扩展。
-- 进入分组后只看该组博主的微博，顶部有「分组总览 / 全部关注 / 各分组」chips 可一键切换。
-- 首页「关注」筛选也修正为**只包含我已关注的账号 + 自己**，未关注账号（如珠江图书馆）不再混入关注流（28 条）。
-- 取消关注某人后，该账号会同时从「全部关注」和所在分组的时间线中隐藏。
+| 项目 | Electron 2.1.0 | C# 3.2.0 | C++ 3.2.0 |
+|---|---|---|---|
+| 网络层 | 主进程 Node `https`/`fetch`，Token 用系统安全存储加密 | `HttpClient` 原生调用 | C++ 宿主 WinHTTP（前端在 WebView2 中） |
+| 微博分组 10014 降级 | ✅ | ✅ | ✅ |
+| 真实消息（评论/@） | ✅ | ✅ | ✅ |
+| 发微博 | 文本 + 单图 multipart | 文本 + 单图 multipart | 文本 + 单图 multipart |
+| 定时发布 | 本机到点发布（离线/实时均支持） | 本机到点发布 | 本机到点发布 |
+| 离线演示模式 | 保留（未登录可逛演示数据） | 保留（登录窗「先逛逛」） | 不提供演示数据，只做真实模式 |
+| 额外要求 | 无需安装 | Windows 10/11 x64，单文件自包含 | Windows 10/11 + WebView2 Runtime（系统一般自带）；压缩包需保持 `cpp\build` / `cpp\web` / `assets` 目录结构 |
 
-### 2. 删除微博
-- 自己发的微博卡片右上角直接显示 **「删除」** 按钮（含旧版 `···` 菜单中的「删除微博」），详情弹窗内同样可用。
-- 点击后弹确认框；确认后连同**评论、相关互动通知**一起删除，并扣减转发的原微博转发数，持久化到 `state.json`。
-- 只能删除自己的微博；别人的微博不显示删除入口，底层也会校验 `AuthorId == 当前用户`。
+- 微博开放平台按应用权限开放接口：`10014 / 10023` 表示当前应用没有该接口的高级权限（常见于分组时间线、搜索、写接口），三端都会显示中文错误并尽量降级，不会伪造成功；`21327 / 20003` 表示 Token 过期，需要重新授权。
+- AI 自动回复只处理**我发出的微博**下、**别人发的**、**未被回复过**的评论；每轮默认最多回复若干条，避免刷屏。
+- 发布 / 评论 / 点赞 / 收藏 / 删除等写操作需要你的开放平台应用具备对应权限；没有权限时不会伪造成功。
 
-### 3. AI 自动回复（OpenAI 兼容接口）
-入口有三处：
-- 右侧栏 **「AI 自动回复」卡片** → 「配置 AI」/「立即回复」（显示当前模型、Host、待回复条数）
-- **设置 → AI 自动回复** → 「配置 AI 自动回复」
-- **微博详情 → 别人评论下方「✨ AI 回复」**：让 AI 写一条回复填入输入框，可编辑后发送
+## 验证：本地 mock 端到端 + 真实平台使用说明
 
-配置弹窗字段：
-- 快捷预设：DeepSeek / OpenAI / 通义千问 / Moonshot / 硅基流动 / Ollama 本地（自动填入 Base URL 与模型）
-- **Base URL**（自动拼接 `/chat/completions`；填完整地址也兼容）
-- **API Key**（密码框，可勾选「显示」；本地 Ollama 可留空）
-- **模型**、**系统提示词（人设）**
-- 回复长度（短 40 / 中 80 / 长 140 字）、每轮最多回复（1 / 2 / 3 / 5 条）
-- **自动回复**开关：每 12 秒检查一次，自动回复别人在我微博下还没回过的评论
-- 「测试连接」：发一条最小请求并显示耗时与模型回复
-- 「立即回复待回评论（N）」：一次性把当前待回复全部处理
-- 「保存」：校验后写入本机 `state.json`
+**为什么用本地 mock 验收**：用户明确要求「测试完清除测试用例，不能留在网上」。因此自动化验收只针对仓库里的 `scripts/mock-weibo-server.mjs`（监听 `127.0.0.1:8899`，模拟微博 v2 API、OAuth2 token、multipart 上传、分组 10014 降级与 OpenAI 兼容接口，数据只在内存，重启即清空），**没有向真实微博账号发布任何测试内容**；测试结束后 mock 已关闭。
 
-行为细节：
-- 只处理**我发的微博**下、**别人发的**、**尚未被我（手动或 AI）回复过**的评论；跳过自己、跳过 AI 回复、跳过已回复给同一人的评论。
-- AI 回复以我的账号发出，带 `replyTo` 和 `IsAi` 标记，评论区显示 **作者 + AI** 标签与 `回复 @xxx`；原评论标记 `RepliedByAi=true`，不会重复回复。
-- 每轮自动扫描默认最多 2 条（可调），避免一次刷屏；接口失败时停止本轮并 Toast 中文错误（401 Key 无效 / 404 地址或模型不存在 / 429 频率或额度 / 超时等）。
-- 配置随 `state.json` 保存在**运行程序的那台电脑本机**（`%LOCALAPPDATA%\DesktopWeiboCSharp\state.json`）。换电脑后重新填一次同样的 Base URL / Key / 模型即可继续用；Key 只由程序直接发给你填写的 Base URL，不经过第三方。
+三端验收结果：
 
-> **边界说明**：C# 版是离线演示客户端，没有接入微博开放平台，不会读取或发布真实微博。因此 AI 自动回复处理的是本地 `state.json` 里的评论数据（演示账号预置的评论，或后续接入真实数据源后的评论）。它能验证完整的「发现未回评论 → 调大模型 → 写入回复 → 去重」链路；要回复**真实微博**的评论，需要先给客户端接入真实微博 API 数据源（Electron 2.0 已有 OAuth 基础）。
+| 版本 | 验收覆盖 | 证据 |
+|---|---|---|
+| C++ 3.2.0 | 真实 token 登录、关注流、分组卡片、分组 10014 降级、热门、消息、我的微博、收藏、搜索、发文本、multipart 传图、赞、收藏、评论、转发、删除自己微博（含转发的测试微博）、AI 自动回复真实评论、三主题 | 13 张截图 `docs/screenshots/cpp/` |
+| C# 3.2.0 | 启动拉取真实关注流/我的微博/热门/收藏/分组/通知、3 个真实分组、分组 10014 降级、AI 自动回复真实评论（`comments/reply`）、删除自己微博（`statuses/destroy`）、单文件发布版脱离仓库冒烟 | 9 张截图 `docs/screenshots/csharp-live/` |
+| Electron 2.1.0 | 经登录窗口 paste Token 真实登录、关注流、分组、分组降级、热门、真实 `comments/to_me` 消息并可打开原微博、AI 设置弹窗保存并自动回复真实评论、详情显示 AI 回复、发文本+multipart 上传、赞/收藏/评论/转发、搜索、我的微博卡片菜单删除测试微博（三条测试微博/转发全部清掉） | 13 张截图 + `verify-live.json`（11 项全过）在 `docs/screenshots/electron-live/` |
 
-### 4. 其它修正
-- 默认数据目录改为 `%LOCALAPPDATA%\DesktopWeiboCSharp`，不再与 Electron 版（`%APPDATA%\desktop-weibo`）共用 `state.json` 互相覆盖。
-- 修复登录弹窗「欢迎回来」与五格快捷位重叠的问题（之前未验证到的布局 bug）。
-- 版本号升至 **v3.1.0**（标题栏徽标、侧栏、关于页同步）。
-- 标题栏、关于页、设置页里删掉「C++ 3.0 已存在」的表述，改为如实描述。
+验收中修复的真实 bug（均只在 mock 上验证，不触碰真实账号）：
+
+- Electron 主进程 `oauth:profile` 把 token 字符串当对象解构，导致真实 Token 登录必失败；已修复为传完整对象。
+- Electron 真实模式下自己发的微博被 `!p.isLive` 误排除，导致真实微博没有删除入口；已修复。
+- Electron 路由判断漏掉 `following`，导致「我的关注」打不开；已修复。
+- Electron 实时模式缺少真实消息页；已补 `comments/to_me` + `statuses/mentions` 消息视图与详情跳转。
+- Electron AI 设置里点「自动回复」开关会重绘表单、清掉刚填的 Base URL/Key；已修复为先保存表单再切换。
+- C# 单文件 exe 的图片缓存（`data:image/...`）显示空白；已支持 data URI 解码并重抓截图。
+- `pack-csharp.ps1` 在 Windows PowerShell 5.1 下 `$PSScriptRoot` 为空、`dotnet restore -r win-x64` 缺目标；已改为 pwsh 运行并先 restore。
+
+真实使用（无需 mock）：
+
+1. 到 <https://open.weibo.com> 创建「网页应用」，拿到 App Key / App Secret，回调地址填自己的合法地址（或使用默认 `https://api.weibo.com/oauth2/default.html`）。
+2. 打开客户端登录窗 → 「开放平台授权」：填 App Key / App Secret，点「打开授权页」完成授权，把回调地址里的 `code` 粘回换取 Access Token；也可以直接粘贴已有 Access Token。
+3. 登录后即可使用全部真实功能；AI 回复在设置里填你自己的大模型 Base URL / Key / 模型并开启自动回复。
 
 ## 运行与构建
 
-直接运行（Windows 10/11 x64，无需安装 .NET）：
+### Electron 2.1.0
 
 ```powershell
-csharp\publish\DesktopWeibo.exe
+# 运行源码（原工程含 node_modules）
+cd C:\Users\wengu\DoubaoWork\chats\2026-12-25\new-chat-2\desktop-weibo
+node_modules\.bin\electron.cmd .
+
+# 构建便携版 exe -> dist\桌面微博-2.1.0-便携版.exe
+node_modules\.bin\electron-builder.cmd --win portable --x64
 ```
 
-从源码构建（本机工具链在 `C:\Users\wengu\Tools\dotnet8`，.NET 8 SDK）：
+仓库中的 `electron/` 为源码（不含 `node_modules`）；`electron/docs/screenshots/` 为 2.0 旧截图。真实链路验收脚本为 `electron/scripts/capture-driver.js` 的 `live` 流程（仅用于 mock）：
+
+```powershell
+$env:WB_CAPTURE='1'; $env:WB_CAPTURE_FLOW='live'; $env:WB_START='login'
+$env:WB_API_BASE='http://127.0.0.1:8899/2/'; $env:WB_USER_DATA="$env:TEMP\wb-el-live"
+node scripts\mock-weibo-server.mjs 8899   # 另开窗口
+node_modules\.bin\electron.cmd .
+```
+
+### C# 3.2.0
 
 ```powershell
 $env:DOTNET_ROOT='C:\Users\wengu\Tools\dotnet8'; $env:PATH="C:\Users\wengu\Tools\dotnet8;$env:PATH"
-& .\scripts\pack-csharp.ps1          # 生成 csharp\Resources\bundle.zip（assets + data/demo.json）
+pwsh .\scripts\pack-csharp.ps1          # 生成 csharp\Resources\bundle.zip（assets + data/demo.json）
 cd csharp
+dotnet restore -r win-x64
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
-  -p:DebugType=none -p:DebugSymbols=false -o publish
+  -p:DebugType=none -p:DebugSymbols=false --no-restore -o publish
 ```
 
-截图回归（28 张 → `docs/screenshots/csharp/`）：
+CLI 参数：`--data-dir`、`--theme light|dark|classic`、`--page home|following|hot|messages|profile|favorites|later|drafts|search|group`、`--group <key>`、`--search <词>`、`--open-detail <postId>`、`--open-composer simple|images|schedule`、`--open-modal settings|about|ai`、`--auto-login`、`--login`、`--delete-post <postId>`、`--ai-base <url>`、`--ai-key <key>`、`--ai-model <model>`、`--ai-auto`、`--ai-once`、`--shot <png>`、`--shot-delay <ms>`。真实模式测试可加环境变量 `WB_API_BASE=http://127.0.0.1:8899/2/` 指向 mock。
+
+### C++ 3.2.0
 
 ```powershell
-& .\scripts\shots-csharp.ps1
+g++ -std=c++17 -O2 -mwindows -I"C:\Users\wengu\Tools\webview2sdk\pkg\build\native\include" `
+  cpp\main.cpp -o cpp\build\DesktopWeiboCPP.exe `
+  -lwinhttp -lole32 -loleaut32 -luuid -lshell32 -lshlwapi -lcomdlg32 -lgdi32 -luser32 -ladvapi32
+# 并把 C:\Users\wengu\Tools\webview2sdk\pkg\build\native\x64\WebView2Loader.dll 放到 cpp\build\
 ```
 
-C# 版还支持命令行参数，方便截图/自动化验证：
+运行 `cpp\build\DesktopWeiboCPP.exe`；页面在 `cpp\web\`（使用 `../../assets` 因此需保持仓库/压缩包目录结构）。CLI：`--web <dir>`、`--shot <png>`、`--shot-delay <ms>`、`--page <route>`、`--theme classic|dark|light`。测试用环境变量：`WB_API_BASE`、`WB_OAUTH_TOKEN_URL`、`WB_OAUTH_AUTHORIZE_URL`、`WB_MOCK_TOKEN`、`WB_MOCK_UID`、`WB_MOCK_AI_BASE`、`WB_MOCK_AI_KEY`、`WB_MOCK_AI_MODEL`、`WB_TEST_ACTIONS`（仅验收脚本传入，正式运行不设置）。
 
-`--data-dir`、`--theme light|dark|classic`、`--page home|following|hot|messages|profile|favorites|later|drafts|search|group`、`--group <key>`、`--search <词>`、`--open-detail <postId>`、`--open-composer simple|images|schedule`、`--open-modal settings|about|ai`、`--auto-login`、`--login`、`--delete-post <postId>`、`--ai-base <url>`、`--ai-key <key>`、`--ai-model <model>`、`--ai-auto`、`--ai-once`、`--shot <png>`、`--shot-delay <ms>`。
-
-## 截图
-
-`docs/screenshots/csharp/` 共 28 张（1575×1003）：
-
-- `01-home-light` 浅色首页（关注流 28 条，自己的微博带删除）
-- `02-search-ninegrid` 九宫格、`03/04` 发微博与定时、`05` 详情与 AI 回复按钮
-- `06/07` 深色首页与发布器、`08/09` 经典 2013 皮肤
-- `10` 热门、`11` 消息、`12` 个人主页、`13` 草稿、`14` 搜索、`15` 设置、`16` 关于、`17` 登录
-- `18` 稍后再看、`19` 收藏、`20` 深色详情
-- **`21` 我的关注总览、`22` 科技数码分组时间线、`23` 删除入口**
-- **`24/27` AI 自动回复设置（浅色/深色）、`25` 评论 AI 回复按钮**
-- **`28` AI 自动回复写入后的详情评论区**
-
-Electron 既有 25 张截图在 `electron/docs/screenshots/`。
-
-## 本轮测试与清理
-
-- 27 张脚本截图全部通过；`28` 用本机 mock OpenAI 服务（`/v1/chat/completions`）实测自动回复：12 条待回评论 → 12 次请求 → 12 条 AI 回复落盘，`pending=0`。
-- 删除回归：`--delete-post p12` 后 `posts=29`、`p12` 微博与评论均不存在。
-- **未向真实微博发布任何内容**：C# 代码中没有微博 API 调用，本机也没有保存过微博 access token；测试"发布"只写在 `%TEMP%\wbcs_*` 临时数据目录，交付前已全部删除。旧 C# 默认 state（`%APPDATA%\DesktopWeibo\state.json`）也已清除，新默认目录不保留测试数据。若你在真实微博上看到疑似测试帖，请把链接/截图发来，我再帮你核对来源。
-
-## C++ 版为什么没做
-
-上一轮在完成 C# v3.0 的构建、20 张截图与交付说明后，**7200 秒的单轮执行时间预算耗尽**，C++ 版尚未写第一行代码就到达了收尾点；本轮按你的要求优先修改 C# 版，所以 `cpp/` 仍为空。不是技术阻塞：`w64devkit` GCC 16.2、`g++.exe` 已在本机可用。完整说明见 [`docs/过程记录.md`](docs/过程记录.md)。
-
-## 目录结构
+## 仓库结构
 
 ```
 desktop-weibo/
-├─ assets/            # 共享素材：brand / demo / legacy（12 张 2013 旧素材）
-├─ data/demo.json     # 10 用户 · 30 微博 · 25 组评论 · 10 热搜
-├─ electron/          # Electron 2.0 既有源码、文档、25 张截图（含 docs/旧版对照表.md）
-├─ csharp/            # C# WPF v3.1.0 源码、publish/DesktopWeibo.exe
+├─ assets/                 # 共享素材：brand / demo / legacy（2013 旧素材）
+├─ data/demo.json          # 离线演示数据
+├─ electron/               # Electron 2.1.0 源码（main: ai.js/weibo.js/main.js/preload.js；renderer 现代 UI；scripts/capture-driver.js）
+├─ csharp/                 # C# WPF 3.2.0 源码（WeiboLive.cs、LiveUi.cs、AiReply.cs、AiFeatures.cs、PostCard.cs、Modals.cs…）
+├─ cpp/                    # C++ 3.2.0 源码：main.cpp（Win32 + WebView2 + WinHTTP）、web/{index.html,style.css,app.js}
+├─ scripts/                # mock-weibo-server.mjs · pack-csharp.ps1 · shots-csharp.ps1 · capture-native.ps1
 ├─ docs/
 │  ├─ 过程记录.md
-│  └─ screenshots/csharp/  # 28 张
-├─ scripts/           # pack-csharp.ps1 · shots-csharp.ps1 · capture-native.ps1
+│  └─ screenshots/         # cpp/ 13 张、csharp-live/ 9 张、electron-live/ 13 张 + verify-live.json、csharp/ 3.1 旧图
 └─ README.md
 ```
 
 ## 获取与版本
 
 - GitHub 仓库（public）：<https://github.com/masterwgj/desktop-weibo>
-- C# v3.1.0 Release：<https://github.com/masterwgj/desktop-weibo/releases/tag/csharp-v3.1.0>
-  - 资源 `DesktopWeibo-CSharp-v3.1.0-win-x64.zip`（含 `DesktopWeibo.exe` 与 `使用说明.txt`，69.2 MB，SHA-256 `5BCD3E510D58EEA005EA1740B8A40488F658BC48726D3F3AEB40BD0727B49841`）
-- Git 标签：`csharp-v3.1.0`；对应提交 `625eed6`（`main` 分支后续仅追加文档提交）。
-- 仓库不包含 `legacy/`、`publish/`、`dist/`、`node_modules/`、`csharp/Resources/bundle.zip` 等本地/生成内容。
-- Electron 2.0 的本地便携版 exe 仍留在原工程 `new-chat-2\desktop-weibo\dist\`，未上传到 Release。
+- 历史版本：C# v3.1.0 Release <https://github.com/masterwgj/desktop-weibo/releases/tag/csharp-v3.1.0>
+- 本轮三个 Release：
+  - Electron v2.1.0：<https://github.com/masterwgj/desktop-weibo/releases/tag/electron-v2.1.0> · `DesktopWeibo-Electron-v2.1.0-win-x64.zip`（118,444,358 字节，SHA-256 `3448E0D4148A7336B6AA61AFD1C867D40256F1CAC886A7AEF9F0E3BB04AC4CEC`）
+  - C# v3.2.0：<https://github.com/masterwgj/desktop-weibo/releases/tag/csharp-v3.2.0> · `DesktopWeibo-CSharp-v3.2.0-win-x64.zip`（68,908,462 字节，SHA-256 `7415F79D6DB05E53AADFCFEFE09CB868B0F45381D338215907374633A95A5756`）
+  - C++ v3.2.0：<https://github.com/masterwgj/desktop-weibo/releases/tag/cpp-v3.2.0> · `DesktopWeibo-CPP-v3.2.0-win-x64.zip`（8,160,129 字节，SHA-256 `6937F2F4E1957B17E6C17869F5039BDAB246D573A8473C8B1444268D288FC26B`）
+- 仓库不包含 `legacy/`、`publish/`、`dist/`、`node_modules/`、`csharp/Resources/bundle.zip`、`cpp/build/` 等本地/生成内容；原工程 `legacy/` 含旧版 AppKey/AppSecret，绝不入库。

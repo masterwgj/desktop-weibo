@@ -849,3 +849,32 @@ button.pc-stat:hover b { color: var(--brand-strong); }
 .emoji-pop button, .mention-pop button { font-family: inherit; }
 .settings-pane .set-row:last-child { margin-bottom: 0; }
 .composer-foot-note { flex-wrap: wrap; gap: 4px 8px; }
+/* ===== v2.1 真实微博：我的关注分组 / AI 自动回复 ===== */
+.following-wrap { display: flex; flex-direction: column; gap: 14px; }
+.following-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
+.fh-title { font-size: 17px; font-weight: 700; color: var(--text); }
+.fh-sub { margin-top: 4px; font-size: 12.5px; color: var(--text-2); }
+.fh-sub code { font-family: var(--mono); font-size: 11.5px; background: var(--surface-3); padding: 1px 5px; border-radius: 5px; }
+.fh-actions { display: flex; gap: 8px; flex: none; }
+.following-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.group-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 15px 16px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 10px; transition: transform .18s var(--ease), box-shadow .18s var(--ease), border-color .18s var(--ease); }
+.group-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--brand-2); }
+.gc-top { display: flex; align-items: center; gap: 11px; }
+.gc-icon { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-strong); flex: none; }
+.gc-name { font-size: 15px; font-weight: 700; color: var(--text); }
+.gc-count { margin-top: 2px; font-size: 12px; color: var(--text-3); }
+.gc-desc { font-size: 12.5px; color: var(--text-2); line-height: 1.55; min-height: 38px; }
+.gc-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.following-members { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 14px 16px; }
+.fm-title { font-size: 12.5px; font-weight: 600; color: var(--text-2); margin-bottom: 10px; }
+.fm-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.fm-item { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 5px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px; color: var(--text); font-size: 12.5px; cursor: pointer; }
+.fm-item:hover { border-color: var(--brand-2); color: var(--brand-strong); }
+.ai-card-status { font-size: 12.5px; color: var(--text-2); line-height: 1.6; margin: 4px 0 12px; }
+.ai-card-actions { display: flex; gap: 8px; }
+.ai-form { display: flex; flex-direction: column; gap: 11px; }
+.ai-form label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--text-2); font-weight: 600; }
+.ai-form input, .ai-form textarea { font-weight: 400; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; font-size: 13px; font-family: var(--font); outline: none; }
+.ai-form input:focus, .ai-form textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.ai-form-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1100px) { .following-grid { grid-template-columns: 1fr; } }

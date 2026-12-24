@@ -1,7 +1,7 @@
 'use strict';
 
-const API_BASE = 'https://api.weibo.com/2/';
-const OAUTH_TOKEN_URL = 'https://api.weibo.com/oauth2/access_token';
+const API_BASE = process.env.WB_API_BASE || 'https://api.weibo.com/2/';
+const OAUTH_TOKEN_URL = process.env.WB_OAUTH_TOKEN_URL || 'https://api.weibo.com/oauth2/access_token';
 
 class WeiboError extends Error {
   constructor(message, code, status) {

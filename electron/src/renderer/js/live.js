@@ -102,6 +102,8 @@ export function normalizeComment(c) {
       likes: c.like_count || 0,
       likedByMe: false,
       replyTo: c.reply_comment?.user?.screen_name || '',
+      statusId: String(c.status ? (c.status.idstr || c.status.id || '') : (c.status_id || '')),
+      statusText: c.status ? stripHtml(c.status.text || '') : '',
       isLive: true,
     },
   };
@@ -131,6 +133,28 @@ export function extractPostList(routeName, data) {
   if (Array.isArray(data.list)) return data.list;
   if (data.retweeted_status) return [data];
   return [];
+}
+
+export function normalizeGroup(g) {
+  if (!g) return null;
+  return {
+    id: String(g.idstr || g.id || ''),
+    name: g.name || '未命名分组',
+    count: g.user_count || g.count || 0,
+    timestamp: g.timestamp || 0,
+  };
+}
+
+export function extractGroupList(data) {
+  if (!data) return [];
+  const raw = Array.isArray(data.lists) ? data.lists : (Array.isArray(data.groups) ? data.groups : []);
+  return raw.map(normalizeGroup).filter((g) => g && g.id && g.id !== '0');
+}
+
+export function extractGroupMembers(data) {
+  if (!data) return [];
+  const raw = Array.isArray(data.users) ? data.users : [];
+  return raw.map(normalizeUser).filter(Boolean);
 }
 
 export function htmlToSearchExcerpt(q, text) {

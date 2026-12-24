@@ -90,8 +90,25 @@ public class Comment
     public int Likes { get; set; }
     public bool LikedByMe { get; set; }
     public string ReplyTo { get; set; }
+    public string ReplyCid { get; set; }      // 回复目标评论的真实微博 cid（真实模式用 comments/reply）
     public bool IsAi { get; set; }            // 由 AI 自动/辅助生成的回复
     public bool RepliedByAi { get; set; }     // 这条评论已经被 AI 自动回复过
+}
+
+/// <summary>真实微博开放平台会话（OAuth 2.0）与 AI 自动回复真实评论的状态。</summary>
+public class WeiboAuth
+{
+    public bool Enabled { get; set; } = false;
+    public string AccessToken { get; set; } = "";
+    public string Uid { get; set; } = "";
+    public string AppKey { get; set; } = "";
+    public string RedirectUri { get; set; } = "https://api.weibo.com/oauth2/default.html";
+    public string Name { get; set; } = "";
+    public string Avatar { get; set; } = "";
+    public string LastSyncError { get; set; } = "";
+    public string LastSyncSummary { get; set; } = "";
+    public string LastSyncAt { get; set; } = "";
+    public List<string> RepliedCids { get; set; } = new();
 }
 
 /// <summary>“我的关注”分组，例如特别关注、互相关注、科技数码……</summary>
@@ -192,5 +209,6 @@ public class PersistedState
     public bool ShowReposts { get; set; } = true;
     public bool ShowReadCount { get; set; } = true;
     public AiConfig Ai { get; set; } = new();
+    public WeiboAuth Weibo { get; set; } = new();
     public DemoData Data { get; set; } = new();
 }

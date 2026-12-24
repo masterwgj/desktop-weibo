@@ -35,6 +35,7 @@ public partial class MainWindow
     private async Task<int> RunAiScanAsync(bool auto, int maxCount = -1)
     {
         if (_aiBusy) return 0;
+        if (_st.IsLive) return await RunLiveAiScanAsync(auto, maxCount);
         if (!_st.AiConfigured)
         {
             if (!auto) { Toast("请先填写大模型 Base URL、API Key 和模型"); ShowAiSettings(); }
@@ -87,6 +88,51 @@ public partial class MainWindow
         return done;
     }
 
+    /// <summary>真实微博模式：拉取我最近微博下的真实评论 → 调用大模型 → 通过 comments/reply 真实回复。</summary>
+    private async Task<int> RunLiveAiScanAsync(bool auto, int maxCount = -1)
+    {
+        _aiBusy = true;
+        UpdateAiStatusUi();
+        int done = 0;
+        string lastError = "";
+        int limit = 1;
+        var touchedPosts = new HashSet<string>();
+        try
+        {
+            var pending = await Task.Run(() => _st.FetchLiveAiPending());
+            if (pending.Count == 0 && !string.IsNullOrEmpty(_st.LastError)) lastError = _st.LastError;
+            limit = maxCount > 0 ? maxCount : (auto ? Math.Max(1, _st.S.Ai.MaxPerScan) : pending.Count);
+            foreach (var item in pending.Take(limit))
+            {
+                var commenter = _st.UserOf(item.Comment.AuthorId);
+                var r = await AiClient.GenerateAsync(_st.S.Ai, _st.Me, item.Post, item.Comment, commenter.Name);
+                if (!r.Ok) { lastError = r.Error; break; }
+                var sent = await Task.Run(() => _st.SendLiveAiReply(item.Post, item.Comment, r.Content));
+                if (sent == null) { lastError = _st.LastError; break; }
+                touchedPosts.Add(item.Post.Id);
+                done++;
+            }
+        }
+        finally
+        {
+            _aiBusy = false;
+        }
+        if (done > 0)
+        {
+            RefreshAfterAction();
+            if (_activeModal == "detail" && !string.IsNullOrEmpty(_detailPostId) && touchedPosts.Contains(_detailPostId))
+            {
+                var still = _st.PostOf(_detailPostId);
+                if (still != null) { _st.EnsureLiveComments(still.Id); ShowDetail(still); }
+            }
+            Toast($"AI 已{(auto ? "自动" : "")}回复 {done} 条真实微博评论" + (auto ? "（每轮最多 " + limit + " 条）" : ""));
+        }
+        else if (lastError.Length > 0) Toast("AI 回复失败：" + lastError);
+        else if (!auto) Toast("没有需要回复的真实评论，全部回完啦");
+        UpdateAiStatusUi();
+        return done;
+    }
+
     private void UpdateAiStatusUi()
     {
         try { BuildRightPanel(); } catch { }
@@ -95,11 +141,12 @@ public partial class MainWindow
     private string AiStatusLine()
     {
         var ai = _st.S.Ai;
-        int pend = _st.AiPendingComments().Count;
-        if (_aiBusy) return "正在调用大模型回复…";
+        int pend = _st.IsLive ? -1 : _st.AiPendingComments().Count;
+        if (_aiBusy) return _st.IsLive ? "正在扫描真实评论并调用大模型回复…" : "正在调用大模型回复…";
         if (!_st.AiConfigured) return "尚未配置大模型，点右侧按钮填写 Base URL / Key / 模型";
         string mode = ai.AutoReply ? "自动回复已开启" : "自动回复未开启（可手动触发）";
-        return $"{ai.Model} · {AiClient.HostOf(ai.BaseUrl)} · {mode} · 待回复 {pend} 条";
+        string scope = _st.IsLive ? "真实微博评论" : $"待回复 {pend} 条";
+        return $"{ai.Model} · {AiClient.HostOf(ai.BaseUrl)} · {mode} · {scope}";
     }
 
     // ==================== 删除确认 ====================
@@ -117,10 +164,12 @@ public partial class MainWindow
         {
             var target = _st.PostOf(id) ?? p;
             bool ok = _st.DeletePost(target);
+            string err = _st.LastError;
+            _st.ClearLastError();
             _detailPostId = null;
             if (_page == "profile" || _page == "group" || _page == "following") { /* 当前列表重新计算 */ }
             RefreshAfterAction();
-            Toast(ok ? "微博已删除" : "只能删除自己发的微博");
+            Toast(ok ? (_st.IsLive ? "微博已从微博服务器删除" : "微博已删除") : (string.IsNullOrEmpty(err) ? "只能删除自己发的微博" : "删除失败：" + err));
         });
     }
 

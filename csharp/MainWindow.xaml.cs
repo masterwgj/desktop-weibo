@@ -61,8 +61,8 @@ public partial class MainWindow : Window
         _act = new PostActions
         {
             OpenDetail = p => ShowDetail(p),
-            Like = p => _st.ToggleLike(p),
-            Favorite = p => _st.ToggleFavorite(p),
+            Like = p => LiveAware(() => _st.ToggleLike(p), "已赞（同步到微博）"),
+            Favorite = p => LiveAware(() => _st.ToggleFavorite(p), "已同步到微博收藏"),
             Later = p => _st.ToggleLater(p),
             Repost = p => ShowRepost(p),
             Delete = p => ConfirmDeletePost(p),
@@ -207,7 +207,7 @@ public partial class MainWindow : Window
             ClassicVeil.Visibility = Visibility.Collapsed;
         }
         ThemeText.Text = Theme.LabelOf(_st.S.Theme);
-        TitleBadge.Text = Theme.IsClassic ? "C# 原生版 · 2013 经典皮肤" : "C# 原生版 · 3.1";
+        TitleBadge.Text = Theme.IsClassic ? "C# 原生版 · 2013 经典皮肤" : "C# 原生版 · 3.2";
         UpdateStatusVisual();
     }
 
@@ -319,7 +319,7 @@ public partial class MainWindow : Window
         row.Children.Add(av);
         var col = new StackPanel { Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         col.Children.Add(Ui.Text("桌面微博", 15, "TextPrimary", bold: true, wrap: false));
-        col.Children.Add(Ui.Text("离线演示 · 2013 重生", 11, "TextMuted", wrap: false));
+        col.Children.Add(Ui.Text(_st.IsLive ? "真实微博 · 开放平台已连接" : "离线演示 · 2013 重生", 11, "TextMuted", wrap: false));
         Grid.SetColumn(col, 1);
         row.Children.Add(col);
         SidebarHeader.Children.Add(row);
@@ -469,7 +469,7 @@ public partial class MainWindow : Window
         tools.Children.Add(bSet); tools.Children.Add(bAbout);
         SidebarFooter.Children.Add(tools);
 
-        var ver = Ui.Text("v0.1.1 · 2013  →  v3.1.0 · 2026", 10, "TextMuted", wrap: false);
+        var ver = Ui.Text("v0.1.1 · 2013  →  v3.2.0 · 2026", 10, "TextMuted", wrap: false);
         ver.HorizontalAlignment = HorizontalAlignment.Center;
         ver.Margin = new Thickness(0, 2, 0, 0);
         SidebarFooter.Children.Add(ver);
@@ -567,7 +567,7 @@ public partial class MainWindow : Window
         }
         lgHead.Children.Add(Ui.Text("那只蓝鸟还在", 13.5, "TextPrimary", bold: true, wrap: false));
         legacySp.Children.Add(lgHead);
-        var lgText = Ui.Text("2013 年的水滴背景、五个快捷登录位，还有写错的「copyrihtt」，都留在了 3.0 里。", 12, "TextSecondary", lineHeight: 19);
+        var lgText = Ui.Text("2013 年的水滴背景、五个快捷登录位，还有写错的「copyrihtt」，都留在了 3.2 里。", 12, "TextSecondary", lineHeight: 19);
         lgText.Margin = new Thickness(0, 6, 0, 10);
         legacySp.Children.Add(lgText);
         var switchBtn = Ui.Button(Theme.IsClassic ? "回到现代界面" : "切换到 2013 经典皮肤", true, Theme.IsClassic ? Icons.Palette : Icons.Star,
@@ -582,7 +582,7 @@ public partial class MainWindow : Window
         var verSp = new StackPanel();
         verSp.Children.Add(Ui.Text("这个版本", 13.5, "TextPrimary", bold: true));
         verSp.Children.Add(InfoRow("引擎", "C# · WPF · .NET 8"));
-        verSp.Children.Add(InfoRow("数据", "离线演示（30 条微博）"));
+        verSp.Children.Add(InfoRow("数据", _st.IsLive ? "真实微博（api.weibo.com）" : "离线演示（30 条微博）"));
         verSp.Children.Add(InfoRow("同门", "Electron 2.0（同仓库）"));
         verSp.Children.Add(InfoRow("账号", _st.Me.Name + "（" + _st.S.Status + "）"));
         var gh = Ui.Button("查看 GitHub 仓库", false, Icons.Link, () => OpenExternal(AppState.RepoUrl), 12.5, 30, 8);
@@ -710,14 +710,16 @@ public partial class MainWindow : Window
     {
         if (string.IsNullOrEmpty(uid) || !_st.Data.Users.ContainsKey(uid)) uid = _st.S.CurrentUserId;
         _profileUserId = uid;
+        if (_st.IsLive && uid.StartsWith("wb_")) _st.LoadLiveUserTimeline(uid.Substring(3));
         _page = "profile";
         _suppressSearch = true; SearchBox.Text = ""; _suppressSearch = false; UpdatePlaceholder();
         RenderAll();
         FeedScroll.ScrollToTop();
     }
 
-    private void SetPageHeader(string title, string subtitle, string demoTag = "离线演示")
+    private void SetPageHeader(string title, string subtitle, string demoTag = null)
     {
+        demoTag ??= _st.IsLive ? "真实微博" : "离线演示";
         PageTitle.Text = title;
         PageSubtitle.Text = subtitle;
         DemoTagText.Text = demoTag;
@@ -786,7 +788,7 @@ public partial class MainWindow : Window
                 }
                 break;
             case "hot":
-                SetPageHeader("发现 · 热门", "微博热搜榜 + 热门微博 · 离线演示数据");
+                SetPageHeader("发现 · 热门", _st.IsLive ? "真实公开微博（statuses/public_timeline）+ 客户端热点榜" : "微博热搜榜 + 热门微博 · 离线演示数据");
                 PageChips.Children.Add(Chip("热搜榜", true, () => { }));
                 break;
             case "messages":
@@ -851,8 +853,9 @@ public partial class MainWindow : Window
         FeedPanel.Children.Add(card);
     }
 
-    private void AddEndMark(string text = "没有更多啦 · 离线演示数据，全部为虚构内容")
+    private void AddEndMark(string text = null)
     {
+        text ??= _st.IsLive ? "数据来自微博开放平台 api.weibo.com · 桌面微博 C# 原生版" : "没有更多啦 · 离线演示数据，全部为虚构内容";
         var tb = Ui.Text(text, 11.5, "TextMuted");
         tb.HorizontalAlignment = HorizontalAlignment.Center;
         tb.Margin = new Thickness(0, 8, 0, 16);
@@ -1090,7 +1093,7 @@ public partial class MainWindow : Window
         var hi = Icons.Make(Icons.Fire, 17, "AccentText"); hi.Margin = new Thickness(0, 0, 7, 0);
         head.Children.Add(hi);
         head.Children.Add(Ui.Text("微博热搜榜", 15.5, "TextPrimary", bold: true));
-        var hint = Ui.Text("演示数据，点击话题可搜索相关微博", 11.5, "TextMuted"); hint.Margin = new Thickness(10, 2, 0, 0);
+        var hint = Ui.Text(_st.IsLive ? "热点话题为客户端内置榜单；下方“正在热议”来自真实公开微博" : "演示数据，点击话题可搜索相关微博", 11.5, "TextMuted"); hint.Margin = new Thickness(10, 2, 0, 0);
         head.Children.Add(hint);
         sp.Children.Add(head);
         AddTrendRows(sp, 10, compact: false);
@@ -1099,9 +1102,9 @@ public partial class MainWindow : Window
         var hotTitle = Ui.Text("正在热议", 15.5, "TextPrimary", bold: true);
         hotTitle.Margin = new Thickness(4, 6, 0, 10);
         FeedPanel.Children.Add(hotTitle);
-        foreach (var p in _st.GetFeed(HomeFilter.Hot).Take(6))
+        foreach (var p in _st.GetFeed(HomeFilter.Hot).Where(p => !_st.IsLive || !p.AuthorId.StartsWith("wb_") || _st.Data.Users.Values.Any(u => u.Id == p.AuthorId)).Take(12))
             FeedPanel.Children.Add(new PostCard(_st, p, _act, expanded: _expandedPostIds.Contains(p.Id)));
-        AddEndMark("热搜榜与热门微博均为离线演示数据");
+        AddEndMark();
     }
 
     private void BuildMessages()
@@ -1160,7 +1163,7 @@ public partial class MainWindow : Window
             sp.Children.Add(new Border { Child = row, Padding = new Thickness(8, 10, 8, 10), CornerRadius = new CornerRadius(10) });
         }
         AddCard(Ui.Card(sp, new Thickness(12, 10, 12, 10)));
-        AddEndMark("消息通知为演示数据");
+        AddEndMark(_st.IsLive ? "消息来自真实微博的 @ 我的与评论我的（comments/to_me、statuses/mentions）" : "消息通知为演示数据");
     }
 
     private void BuildProfile()
@@ -1223,13 +1226,23 @@ public partial class MainWindow : Window
         var btns = new StackPanel { Orientation = Orientation.Horizontal };
         if (isMe)
         {
-            btns.Children.Add(Ui.Button("编辑资料", false, Icons.Edit, () => Toast("演示模式：资料已是最新"), 12.5, 32, 12));
+            if (_st.IsLive)
+            {
+                btns.Children.Add(Ui.Button(_st.IsLive ? "编辑资料（打开微博）" : "编辑资料", false, Icons.Edit, () => OpenExternal("https://weibo.com"), 12.5, 32, 12));
+            }
+            else btns.Children.Add(Ui.Button("编辑资料", false, Icons.Edit, () => Toast("演示模式：资料已是最新"), 12.5, 32, 12));
         }
         else
         {
             bool followed = u.Followed;
             btns.Children.Add(Ui.Button(followed ? "已关注" : "+ 关注", !followed, followed ? null : Icons.Plus, () =>
             {
+                if (_st.IsLive)
+                {
+                    LiveAware(() => _st.LiveToggleFollow(u), u.Followed ? "已关注 " + u.Name : "已取消关注");
+                    RefreshAfterAction();
+                    return;
+                }
                 u.Followed = !u.Followed;
                 if (u.Followed) u.Followers++; else u.Followers = Math.Max(0, u.Followers - 1);
                 _st.Save(); RefreshAfterAction(); Toast(u.Followed ? "已关注 " + u.Name : "已取消关注");
@@ -1252,7 +1265,7 @@ public partial class MainWindow : Window
             FeedPanel.Children.Add(EmptyState("还没有发过微博", "点击左侧「发微博」写下第一条吧。"));
         else
             foreach (var p in mine) FeedPanel.Children.Add(new PostCard(_st, p, _act, expanded: _expandedPostIds.Contains(p.Id)));
-        AddEndMark($"@{u.Handle} 的主页 · 离线演示数据");
+        AddEndMark(_st.IsLive ? $"@{u.Handle} 的主页 · 真实微博数据" : $"@{u.Handle} 的主页 · 离线演示数据");
     }
 
     private void BuildPostList(List<Post> posts, string emptyTitle, string emptySub, bool showPin = true)
@@ -1401,7 +1414,7 @@ public partial class MainWindow : Window
         }
         foreach (var p in posts) FeedPanel.Children.Add(new PostCard(_st, p, _act, expanded: _expandedPostIds.Contains(p.Id)));
         if (posts.Count == 0) FeedPanel.Children.Add(EmptyState("没有匹配的微博", "试试只搜关键词的一部分。"));
-        AddEndMark($"搜索“{q}”的结果 · 离线演示数据");
+        AddEndMark(_st.IsLive ? $"搜索“{q}”的结果 · 真实微博（search/statuses）" : $"搜索“{q}”的结果 · 离线演示数据");
     }
 
     // ==================== 其它工具 ====================

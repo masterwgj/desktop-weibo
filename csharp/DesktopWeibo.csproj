@@ -9,7 +9,7 @@
     <AssemblyName>DesktopWeibo</AssemblyName>
     <RootNamespace>DesktopWeibo</RootNamespace>
     <ApplicationIcon>..\assets\brand\app-icon.ico</ApplicationIcon>
-    <Version>3.1.0</Version>
+    <Version>3.2.0</Version>
     <Product>桌面微博 · C# 原生版</Product>
     <Company>wenguangjie</Company>
     <Copyright>Copyright © wenguangjie 2013 - 2026</Copyright>

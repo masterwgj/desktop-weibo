@@ -61,10 +61,10 @@ public class CliOptions
     }
 }
 
-public class AppState
+public partial class AppState
 {
     public const string AppName = "桌面微博 · C# 原生版";
-    public const string Version = "3.1.0";
+    public const string Version = "3.2.0";
     public const string RepoUrl = "https://github.com/masterwgj/desktop-weibo";
 
     public PersistedState S { get; private set; }
@@ -143,6 +143,8 @@ public class AppState
         if (cli.AiAuto) st.S.Ai.AutoReply = true;
 
         st.FlushDueScheduled(silent: true);
+        // 真实微博模式：启动时用已保存的 access_token 拉取真实数据（失败时保留上次缓存并记录 LastSyncError）
+        if (st.IsLive && !cli.ForceLogin) st.RefreshLiveAll();
         return st;
     }
 
@@ -267,16 +269,31 @@ public class AppState
     {
         s.Schema = 4;
         s.Ai ??= new AiConfig();
+        s.Weibo ??= new WeiboAuth();
+        s.Data ??= new DemoData();
+        s.Data.Users ??= new Dictionary<string, User>();
+        s.Data.Posts ??= new List<Post>();
+        s.Data.Comments ??= new Dictionary<string, List<Comment>>();
+        s.Data.Notifications ??= new List<Notice>();
+        s.Data.Trends ??= new List<Trend>();
+        s.Data.Drafts ??= new List<Draft>();
+        s.Data.Scheduled ??= new List<ScheduledItem>();
+        s.Slots ??= new List<string> { "u_wenshao", "", "", "", "" };
+        s.Weibo.RepliedCids ??= new List<string>();
+        s.Weibo.RedirectUri ??= "https://api.weibo.com/oauth2/default.html";
+        if (s.Weibo.Enabled && string.IsNullOrEmpty(s.Weibo.AccessToken)) s.Weibo.Enabled = false;
         if (string.IsNullOrWhiteSpace(s.Ai.SystemPrompt)) s.Ai.SystemPrompt = AiConfig.DefaultSystemPrompt;
         if (s.Ai.MaxChars <= 0) s.Ai.MaxChars = 80;
         if (s.Ai.MaxPerScan <= 0) s.Ai.MaxPerScan = 2;
-        if (s.Data.Groups == null || s.Data.Groups.Count == 0) s.Data.Groups = DefaultGroups();
+        if (!s.Weibo.Enabled)
+        {
+            if (s.Data.Groups == null || s.Data.Groups.Count == 0) s.Data.Groups = DefaultGroups();
+        }
+        else s.Data.Groups ??= new List<FeedGroup>();
         foreach (var p in s.Data.Posts)
         {
             if (p.Images == null) p.Images = new();
         }
-        foreach (var list in s.Data.Comments.Values)
-            foreach (var c in list) { /* 旧评论缺省 IsAi / RepliedByAi 均为 false */ }
     }
 
     public static DateTime NextDayAt(int hour, int minute)
@@ -321,6 +338,8 @@ public class AppState
     public string AssetPath(string rel)
     {
         if (string.IsNullOrEmpty(rel)) return "";
+        if (rel.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || rel.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || rel.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+            return rel; // 真实微博的头像/配图是远程 URL（或 mock 的 data URI），由 Ui.LoadBitmap 下载/解码并缓存
         rel = rel.Replace('/', Path.DirectorySeparatorChar);
         if (Path.IsPathRooted(rel) && File.Exists(rel)) return rel;
         string name = rel.StartsWith("assets" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
@@ -408,7 +427,7 @@ public class AppState
     {
         if (g == null) return GetFeed(HomeFilter.Following);
         var ids = g.UserIds.ToHashSet();
-        return Data.Posts.Where(p => ids.Contains(p.AuthorId) && UserOf(p.AuthorId).Followed)
+        return Data.Posts.Where(p => ids.Contains(p.AuthorId) && (IsLive || UserOf(p.AuthorId).Followed))
             .OrderByDescending(p => p.CreatedAt).ToList();
     }
 
@@ -428,6 +447,11 @@ public class AppState
     {
         string q = (query ?? "").Trim().ToLowerInvariant();
         if (q.Length == 0) return new List<Post>();
+        if (IsLive)
+        {
+            var live = SearchLivePosts(query, limit);
+            if (LastError.Length == 0) return live;
+        }
         return Data.Posts.Where(p =>
         {
             var u = UserOf(p.AuthorId);
@@ -458,6 +482,7 @@ public class AppState
 
     public void ToggleLike(Post p)
     {
+        if (IsLive) { LiveToggleLike(p); return; }
         p.Liked = !p.Liked;
         p.LikeCount = Math.Max(0, p.LikeCount + (p.Liked ? 1 : -1));
         Save();
@@ -465,6 +490,7 @@ public class AppState
 
     public void ToggleFavorite(Post p)
     {
+        if (IsLive) { LiveToggleFavorite(p); return; }
         p.Favorited = !p.Favorited;
         Save();
     }
@@ -475,9 +501,10 @@ public class AppState
         Save();
     }
 
-    public Comment AddComment(string postId, string text, string replyTo = null)
+    public Comment AddComment(string postId, string text, string replyTo = null, string replyCid = null)
     {
         var post = PostOf(postId);
+        if (IsLive) return LiveAddComment(post, postId, text, replyTo, replyCid);
         var list = CommentsOf(postId);
         var c = new Comment
         {
@@ -513,6 +540,7 @@ public class AppState
 
     public Post PublishNow(string text, List<string> images)
     {
+        if (IsLive) return LivePublish(text, images);
         var p = new Post
         {
             Id = "p" + DateTime.Now.Ticks.ToString(),
@@ -530,6 +558,7 @@ public class AppState
 
     public Post Repost(Post origin, string text)
     {
+        if (IsLive) return LiveRepost(origin, text);
         string rt = (text ?? "").Trim();
         if (rt.Length == 0) rt = "转发微博";
         string ot = origin.Text ?? "";
@@ -563,6 +592,7 @@ public class AppState
     public bool DeletePost(Post p)
     {
         if (p == null || p.AuthorId != S.CurrentUserId) return false;
+        if (IsLive) return LiveDelete(p);
         Data.Posts.Remove(p);
         Data.Comments.Remove(p.Id);
         Data.Notifications.RemoveAll(n => n.PostId == p.Id);

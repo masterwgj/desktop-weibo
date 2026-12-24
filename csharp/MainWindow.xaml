@@ -40,7 +40,7 @@
                             <TextBlock Text="桌面微博" FontSize="15" FontWeight="SemiBold" Margin="9,0,0,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextPrimary}"/>
                             <Border Background="{DynamicResource AccentSoft}" CornerRadius="7" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="TitleBadge" Text="C# 原生版 · 3.1" FontSize="10.5" FontWeight="SemiBold"
+                                <TextBlock x:Name="TitleBadge" Text="C# 原生版 · 3.2" FontSize="10.5" FontWeight="SemiBold"
                                            Foreground="{DynamicResource AccentText}"/>
                             </Border>
                         </StackPanel>

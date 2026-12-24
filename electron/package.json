@@ -1,7 +1,7 @@
 {
   "name": "desktop-weibo",
   "productName": "桌面微博",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "桌面微博 · 文少重制版 —— 2013 年 WinForms 微博客户端的现代重制（Electron）",
   "author": "wenguangjie",
