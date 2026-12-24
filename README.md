@@ -131,4 +131,11 @@ desktop-weibo/
 └─ README.md
 ```
 
-本地 git 仓库（尚未推送到 GitHub）。计划仓库地址：`https://github.com/masterwgj/desktop-weibo`。
+## 获取与版本
+
+- GitHub 仓库（public）：<https://github.com/masterwgj/desktop-weibo>
+- C# v3.1.0 Release：<https://github.com/masterwgj/desktop-weibo/releases/tag/csharp-v3.1.0>
+  - 资源 `DesktopWeibo-CSharp-v3.1.0-win-x64.zip`（含 `DesktopWeibo.exe` 与 `使用说明.txt`，69.2 MB，SHA-256 `5BCD3E510D58EEA005EA1740B8A40488F658BC48726D3F3AEB40BD0727B49841`）
+- Git 标签：`csharp-v3.1.0`；对应提交 `625eed6`（`main` 分支后续仅追加文档提交）。
+- 仓库不包含 `legacy/`、`publish/`、`dist/`、`node_modules/`、`csharp/Resources/bundle.zip` 等本地/生成内容。
+- Electron 2.0 的本地便携版 exe 仍留在原工程 `new-chat-2\desktop-weibo\dist\`，未上传到 Release。
