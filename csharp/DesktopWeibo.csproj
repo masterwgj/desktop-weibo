@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>DesktopWeibo</AssemblyName>
+    <RootNamespace>DesktopWeibo</RootNamespace>
+    <ApplicationIcon>..\assets\brand\app-icon.ico</ApplicationIcon>
+    <Version>3.1.0</Version>
+    <Product>桌面微博 · C# 原生版</Product>
+    <Company>wenguangjie</Company>
+    <Copyright>Copyright © wenguangjie 2013 - 2026</Copyright>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <EnableDefaultApplicationDefinition>true</EnableDefaultApplicationDefinition>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\assets\brand\app-icon.ico" Link="Assets\app-icon.ico" />
+    <!-- 由 scripts\pack-csharp.ps1 生成：内嵌 assets + data/demo.json，发布单文件 exe 可脱离仓库运行 -->
+    <EmbeddedResource Include="Resources\bundle.zip" LogicalName="wb.bundle.zip" Condition="Exists('Resources\bundle.zip')" />
+  </ItemGroup>
+
+</Project>

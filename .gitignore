@@ -16,3 +16,5 @@ electron/legacy/
 *.suo
 .vs/
 scripts/_*.mjs
+
+csharp/Resources/
