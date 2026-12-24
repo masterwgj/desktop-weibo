@@ -1,0 +1,18 @@
+# 构建产物与依赖
+node_modules/
+dist/
+bin/
+obj/
+build/
+.tmp/
+csharp/publish/
+
+# 旧版归档（含旧应用配置，不公开）
+legacy/
+electron/legacy/
+
+# 本地环境与临时文件
+*.user
+*.suo
+.vs/
+scripts/_*.mjs

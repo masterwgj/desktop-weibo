@@ -1,0 +1,11 @@
+# 依赖与构建产物
+node_modules/
+dist/
+.tmp/
+
+# 自动截图临时日志
+docs/screenshots/trace.log
+docs/screenshots/capture-fatal.log
+
+# 2013 年原版归档（含旧应用配置文件，请勿公开）
+legacy/

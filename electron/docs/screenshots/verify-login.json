@@ -1,0 +1,40 @@
+{
+  "flow": "login",
+  "ranAt": "2026-12-24T18:44:45.664Z",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "登录窗口：5 个快捷登陆位（1 个演示账号 + 4 个空位）",
+      "ok": true,
+      "detail": "{\"cards\":5,\"active\":1,\"filled\":1,\"sel\":\"文少 离线演示 · 虚构内容 离线演示账号 · 2013 年的那只蓝鸟\",\"btn\":\"登录\"}"
+    },
+    {
+      "name": "登录窗口：点空位提示「这个位子还空着」",
+      "ok": true,
+      "detail": "+ 这个位子还空着 点「先逛逛」可用离线演示账号进入；要登录真实微博，请切到「开"
+    },
+    {
+      "name": "登录窗口：开放平台 OAuth 2.0 表单（App Key / Secret / 回调地址 / code / Token）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "快捷登陆：进入主窗口为离线演示账号，且「下次自动登录」已写入",
+      "ok": true,
+      "detail": "{\"mode\":\"demo\",\"name\":\"文少\",\"slot\":0,\"autoLogin\":true,\"cards\":10}"
+    },
+    {
+      "name": "登录中遮罩仍显示 2013 年的「正在登录，请稍候...」",
+      "ok": true,
+      "detail": "正在登录，请稍候..."
+    },
+    {
+      "name": "再次打开登录窗口：默认选中当前账号位 + 记忆勾选状态",
+      "ok": true,
+      "detail": "{\"activeName\":\"文少\",\"btn\":\"登录\",\"remember\":true}"
+    }
+  ],
+  "errors": [],
+  "logs": []
+}

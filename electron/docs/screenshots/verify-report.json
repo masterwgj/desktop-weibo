@@ -1,0 +1,135 @@
+{
+  "flow": "main",
+  "ranAt": "2026-12-24T18:44:18.228Z",
+  "passed": 25,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "初始状态：演示模式 / 首页 / 每页 10 条 / 30 条微博",
+      "ok": true,
+      "detail": "{\"mode\":\"demo\",\"route\":\"home\",\"cards\":10,\"posts\":30,\"users\":10,\"classic\":false,\"pager\":true}"
+    },
+    {
+      "name": "点赞：数字 +1、高亮、可取消",
+      "ok": true,
+      "detail": "{\"before\":620,\"mid\":{\"liked\":true,\"count\":621,\"cls\":true,\"text\":\"621\"},\"after\":620,\"afterLiked\":false}"
+    },
+    {
+      "name": "收藏 / 取消收藏联动「我的收藏」",
+      "ok": true,
+      "detail": "{\"on\":{\"fav\":true,\"text\":\"已收藏\",\"cls\":true},\"off\":{\"fav\":false,\"text\":\"收藏\"}}"
+    },
+    {
+      "name": "长文折叠 / 展开全文",
+      "ok": true,
+      "detail": "{\"hasCollapsed\":true,\"expanded\":true,\"collapsedAgain\":true}"
+    },
+    {
+      "name": "分页：下一页 / 非法页码提示 / 跳回第 1 页",
+      "ok": true,
+      "detail": "{\"page2\":{\"page\":2,\"cards\":10,\"info\":\"第 2 / 3 页 · 共 28 条\"},\"toast1\":\"已收藏，可在「我的收藏」里找到已取消收藏请输入数字页码\",\"back\":{\"page\":1,\"cards\":10}}"
+    },
+    {
+      "name": "搜索：综合 / 用户 / 话题三个标签",
+      "ok": true,
+      "detail": "{\"all\":{\"cards\":8,\"title\":\"搜索结果\"},\"users\":3,\"topics\":3}"
+    },
+    {
+      "name": "话题页 + 九宫格（p30 显示 9 个格子）",
+      "ok": true,
+      "detail": "{\"cells\":9,\"title\":\"#广州周末去哪儿#\",\"cards\":3}"
+    },
+    {
+      "name": "发布器空内容：发布按钮禁用，点存草稿提示 2013 原文「您什么都没写耶」",
+      "ok": true,
+      "detail": "{\"emptyDisabled\":true,\"emptyToast\":\"您什么都没写耶\",\"drafts\":\"1->1\"}"
+    },
+    {
+      "name": "发布器：话题按钮插入「#在这里输入你想要说的话题#」+ 3 张图片缩略图",
+      "ok": true,
+      "detail": "{\"topicInserted\":true,\"thumbs\":3}"
+    },
+    {
+      "name": "发布器：空内容拦截（存草稿提示「您什么都没写耶」）+ 话题按钮 + 3 图 + 发布成功后置顶",
+      "ok": true,
+      "detail": "{\"counter\":\"你还可以输入 1941 字\",\"len\":59,\"before\":30,\"after\":31,\"firstText\":\"重制版冒烟测试：这是自动验收脚本\",\"author\":\"u_wenshao\",\"source\":\"桌面微博 · 文少重制版\",\"images\":3,\"cells\":3,\"modalGone\":true,\"newCardVisible\":true,\"toast\":\"发布成功！\"}"
+    },
+    {
+      "name": "发布器：定时发 → 加入定时队列",
+      "ok": true,
+      "detail": "{\"row\":true,\"btnText\":\"加入定时队列\",\"before\":1,\"after\":2,\"toast\":\"已加入定时发布队列\"}"
+    },
+    {
+      "name": "详情弹窗：发表评论并即时刷新评论区",
+      "ok": true,
+      "detail": "{\"before\":9,\"after\":10,\"hasNew\":true,\"countText\":\"10 条 · 演示数据\",\"inputCleared\":true}"
+    },
+    {
+      "name": "图片灯箱：打开 9 图、切到第 2 张、计数正确",
+      "ok": true,
+      "detail": "1 / 9 · @胶片日记 的图片 -> 2 / 9 · @胶片日记 的图片"
+    },
+    {
+      "name": "转发：生成一条带原微博快照的新微博",
+      "ok": true,
+      "detail": "{\"before\":31,\"after\":32,\"repostId\":\"p04\",\"text\":\"转发微博\",\"rcDelta\":1,\"modalGone\":true}"
+    },
+    {
+      "name": "投票：点击选项后锁定并显示百分比",
+      "ok": true,
+      "detail": "{\"votedIndex\":0,\"voted\":4,\"total\":1087}"
+    },
+    {
+      "name": "设置：切换深色主题 + 蓝色强调色",
+      "ok": true,
+      "detail": "{\"dark\":{\"theme\":\"dark\",\"active\":true},\"blue\":{\"accent\":\"blue\",\"brand\":\"#4f9cd4\"}}"
+    },
+    {
+      "name": "顶栏主题按钮：深色 → 浅色，恢复橙色强调色",
+      "ok": true,
+      "detail": "{\"theme\":\"light\",\"accent\":\"orange\"}"
+    },
+    {
+      "name": "2013 经典皮肤：水滴背景 + 方形头像 + 标题栏 v0.1.1",
+      "ok": true,
+      "detail": "{\"classic\":true,\"ver\":\"v0.1.1 经典皮肤\",\"avatarRadius\":\"3px\",\"bg\":\"url(\\\"app://bundle/assets/legacy/droplets-blue-2013.jpg\\\")\"}"
+    },
+    {
+      "name": "关闭经典皮肤后恢复现代界面",
+      "ok": true,
+      "detail": "classic=false"
+    },
+    {
+      "name": "关于窗口保留 2013 原文「copyrihtt:wenguangjie」与痕迹清单",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "消息中心：点击未读通知 → 标记已读并打开详情",
+      "ok": true,
+      "detail": "{\"before\":3,\"after\":2,\"read\":true,\"modalOpen\":true}"
+    },
+    {
+      "name": "定时发布页：显示倒计时与队列",
+      "ok": true,
+      "detail": "{\"cards\":2,\"cd\":\"1 天 5 小时\",\"queued\":2}"
+    },
+    {
+      "name": "关闭写了一半的发布器会自动存入草稿箱",
+      "ok": true,
+      "detail": "{\"before\":1,\"after\":2,\"saved\":true,\"modalGone\":true}"
+    },
+    {
+      "name": "草稿箱：继续编辑会带入草稿内容",
+      "ok": true,
+      "detail": "{\"title\":\"编辑草稿\",\"val\":\"自动保存草稿冒烟测试：写了一半去接杯\"}"
+    },
+    {
+      "name": "演示视频播放器：点击播放后进度前进",
+      "ok": true,
+      "detail": "{\"w\":\"2.34375%\",\"time\":\"00:01 / 00:32\"}"
+    }
+  ],
+  "errors": [],
+  "logs": []
+}

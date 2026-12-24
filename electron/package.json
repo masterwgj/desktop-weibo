@@ -1,0 +1,49 @@
+{
+  "name": "desktop-weibo",
+  "productName": "桌面微博",
+  "version": "2.0.0",
+  "private": true,
+  "description": "桌面微博 · 文少重制版 —— 2013 年 WinForms 微博客户端的现代重制（Electron）",
+  "author": "wenguangjie",
+  "license": "MIT",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.wenguangjie.desktopweibo",
+    "productName": "桌面微博",
+    "copyright": "Copyright © wenguangjie 2013 - 2026",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "src/**/*",
+      "!src/**/*.map"
+    ],
+    "asar": true,
+    "compression": "normal",
+    "win": {
+      "icon": "src/assets/brand/app-icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "桌面微博-${version}-便携版.exe",
+      "requestExecutionLevel": "user"
+    }
+  }
+}

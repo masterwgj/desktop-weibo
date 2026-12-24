@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; img-src 'self' app: data: https:; style-src 'self' 'unsafe-inline' app:; script-src 'self';">
+  <base href="app://bundle/">
+  <title>登录 · 桌面微博 v2.0</title>
+  <link rel="icon" href="assets/brand/favicon.png">
+  <link rel="stylesheet" href="renderer/css/login.css">
+</head>
+<body class="login-body">
+  <div class="login-titlebar">
+    <button class="lt-close" id="login-close" title="关闭">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+
+  <div class="login-page">
+    <section class="login-art">
+      <div class="la-credit">LoginBack.png · 2013 → 2026 重绘</div>
+      <div class="la-caption">
+        <span class="la-tag">2013 → 2026 · 同一个作者</span>
+        <h2>2013 年的那只蓝鸟，<br>今天还在飞。</h2>
+        <p>桌面微博 v0.1.1 那会儿，它只有 600 多 KB；<br>现在，它带着深色模式、九宫格和定时发布回来了。</p>
+      </div>
+    </section>
+
+    <section class="login-panel">
+      <div class="lp-brand">
+        <img src="assets/brand/app-icon.png" alt="桌面微博">
+        <div>
+          <div class="lpb-name">桌面微博</div>
+          <div class="lpb-sub">v2.0 文少重制版 · 始于 2013</div>
+        </div>
+      </div>
+
+      <div class="lp-tabs" role="tablist">
+        <button data-tab="quick" class="active" role="tab">快捷登陆</button>
+        <button data-tab="oauth" role="tab">开放平台授权</button>
+      </div>
+
+      <!-- 快捷登陆：保留当年 5 个账号槽位 -->
+      <div id="pane-quick" class="lp-pane active">
+        <div class="lp-section-label">
+          <span class="lsl-main">快捷登陆</span>
+          <span class="lsl-hint">五个位子还是当年那五个</span>
+        </div>
+        <div id="slot-grid" class="slot-grid"></div>
+        <div id="selected-account" class="selected-account"></div>
+        <div class="login-actions">
+          <button id="btn-login" class="btn-login">登录</button>
+          <button id="btn-guest" class="btn-login ghost" title="以离线演示账号进入">先逛逛</button>
+        </div>
+        <div class="lp-row">
+          <label class="chk">
+            <input type="checkbox" id="chk-remember">
+            <span class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+            下次自动登录
+          </label>
+          <button class="link-btn" id="btn-help">登录遇到问题？</button>
+        </div>
+        <div id="quick-status" class="status-line"></div>
+      </div>
+
+      <!-- 现代方式：微博开放平台 OAuth 2.0 -->
+      <div id="pane-oauth" class="lp-pane">
+        <div class="lp-section-label">
+          <span class="lsl-main">微博开放平台 OAuth 2.0</span>
+          <span class="lsl-hint">需要自己申请的应用 Key</span>
+        </div>
+        <div class="oauth-form">
+          <div class="of-two">
+            <div class="of-field">
+              <label for="oa-key">App Key</label>
+              <input id="oa-key" type="text" placeholder="开放平台应用的 App Key" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="of-field">
+              <label for="oa-secret">App Secret</label>
+              <input id="oa-secret" type="password" placeholder="App Secret" autocomplete="off">
+            </div>
+          </div>
+          <div class="of-field">
+            <label for="oa-redirect">回调地址 <span>需与开放平台应用设置一致</span></label>
+            <input id="oa-redirect" type="text" value="https://api.weibo.com/oauth2/default.html" spellcheck="false">
+          </div>
+          <div class="of-actions">
+            <button id="oa-open" class="btn-of primary">① 打开微博授权页</button>
+            <button id="oa-proxy" class="btn-of" title="不打开浏览器，直接在本窗口内嵌打开授权页">窗口内授权</button>
+          </div>
+          <div class="of-field">
+            <label for="oa-code">② 授权完成后，把回调地址里的 code 粘贴到这里</label>
+            <div class="of-actions">
+              <input id="oa-code" type="text" placeholder="例如：a1b2c3d4e5f6..." style="flex:1;min-width:180px;height:38px;border-radius:10px;border:1px solid #d5e0ec;padding:0 11px;font-size:13px;outline:none;user-select:text" spellcheck="false">
+              <button id="oa-exchange" class="btn-of primary">② 完成授权并登录</button>
+            </div>
+          </div>
+          <div class="of-divider">或者，直接使用已有的 Access Token</div>
+          <div class="of-field">
+            <label for="oa-token">Access Token</label>
+            <div class="of-actions">
+              <input id="oa-token" type="password" placeholder="粘贴 access_token" style="flex:1;min-width:180px;height:38px;border-radius:10px;border:1px solid #d5e0ec;padding:0 11px;font-size:13px;outline:none;user-select:text" spellcheck="false">
+              <button id="oa-token-login" class="btn-of">验证并登录</button>
+            </div>
+          </div>
+          <div id="oa-status" class="status-line"></div>
+          <div class="of-note">
+            微博开放平台的<b>发微博、评论、关注</b>等接口大多需要单独申请高级权限；未获权限时会提示 10014。授权失败不会影响离线演示模式——那是留给念想的。
+          </div>
+        </div>
+      </div>
+
+      <div class="login-foot">
+        <span class="lf-left">原版：桌面微博v0.1.1 copyrihtt:wenguangjie · 2013</span>
+        <span class="lf-right"><b>重制版 v2.0.0</b> · 2026</span>
+      </div>
+    </section>
+  </div>
+
+  <div id="login-busy" class="login-busy">
+    <div class="busy-card">
+      <img src="assets/brand/app-icon.png" alt="">
+      <div class="bc-text" id="busy-text">正在登录，请稍候...</div>
+      <div class="bc-sub" id="busy-sub">2013 年这句提示也是这么写的</div>
+    </div>
+  </div>
+
+  <script type="module" src="renderer/js/login.js"></script>
+</body>
+</html>

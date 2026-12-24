@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; img-src 'self' app: data: https: http:; media-src 'self' app: data: https:; style-src 'self' 'unsafe-inline' app:; script-src 'self'; font-src 'self' app: data:;">
+  <base href="app://bundle/">
+  <title>桌面微博 v2.0 · 文少重制版</title>
+  <link rel="icon" href="assets/brand/favicon.png">
+  <link rel="stylesheet" href="renderer/css/base.css">
+  <link rel="stylesheet" href="renderer/css/layout.css">
+  <link rel="stylesheet" href="renderer/css/components.css">
+</head>
+<body>
+  <div id="app">
+    <header id="titlebar" class="titlebar"></header>
+    <div class="shell">
+      <aside id="sidebar" class="sidebar"></aside>
+      <main class="center-col">
+        <div id="center-top" class="center-top"></div>
+        <div id="feed-scroll" class="feed-scroll">
+          <div id="view" class="view"></div>
+        </div>
+      </main>
+      <aside id="right-rail" class="right-rail"></aside>
+    </div>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root"></div>
+  <div id="pop-root"></div>
+  <script type="module" src="renderer/js/app.js"></script>
+</body>
+</html>
